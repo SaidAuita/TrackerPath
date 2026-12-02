@@ -6,10 +6,9 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "node scripts/build.mjs --target=all",
-    "build:release": "node scripts/build.mjs --target=all --release",
+    "build": "node scripts/build.mjs --target=chrome",
+    "build:release": "node scripts/build.mjs --target=chrome --release",
     "build:chrome": "node scripts/build.mjs --target=chrome",
-    "build:firefox": "node scripts/build.mjs --target=firefox",
     "package": "node scripts/package.mjs",
     "watch": "node scripts/build.mjs --target=chrome --watch",
     "test": "node --test tests/*.test.ts"

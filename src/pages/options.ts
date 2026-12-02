@@ -1,5 +1,6 @@
 import { applyDomTranslations, SUPPORTED_LANGUAGES, setCurrentLanguage, t } from '../core/i18n';
 import { sendBgMessage, type TestServerResponse } from '../core/messages';
+import { requestOriginPermission } from '../core/permissions';
 import { createDefaultSettings, loadSettings, saveSettings } from '../core/storage';
 import type { AppLanguage, PresetRule, ServerProfile, SubfolderMode, TrackerPathSettings } from '../core/types';
 
@@ -137,6 +138,10 @@ function renderServers() {
     card.querySelector('.test-btn')?.addEventListener('click', async () => {
       diagEl.className = 'status-banner is-busy';
       diagEl.textContent = t('options.testingConn');
+      await requestOriginPermission(srv.baseUrl);
+      if (srv.nasAgentUrl?.trim()) {
+        await requestOriginPermission(srv.nasAgentUrl);
+      }
       const resp = await sendBgMessage<TestServerResponse>({
         type: 'TP_TEST_SERVER',
         server: srv,

@@ -6,7 +6,7 @@ const rootDir = path.resolve('.');
 const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
 const releaseDir = path.join(rootDir, 'release');
 
-execFileSync(process.execPath, [path.join(rootDir, 'scripts', 'build.mjs'), '--target=all', '--release'], {
+execFileSync(process.execPath, [path.join(rootDir, 'scripts', 'build.mjs'), '--target=chrome', '--release'], {
   cwd: rootDir,
   stdio: 'inherit',
 });
@@ -30,7 +30,7 @@ with zipfile.ZipFile(out_zip, 'w', compression=zipfile.ZIP_DEFLATED, compresslev
 print(f'Packaged {out_zip} ({os.path.getsize(out_zip)} bytes)')
 `;
 
-for (const browser of ['chrome', 'firefox']) {
+for (const browser of ['chrome']) {
   const srcDir = path.join(rootDir, 'dist', browser);
   const outZip = path.join(releaseDir, `TrackerPath-v${pkg.version}-${browser}.zip`);
   execFileSync('python', ['-c', pyScript, srcDir, outZip], {

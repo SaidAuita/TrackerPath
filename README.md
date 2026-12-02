@@ -2,7 +2,7 @@
 
 **English** | [Русский](README.ru.md)
 
-A browser extension (**Chrome / Edge / Brave / Vivaldi MV3** & **Firefox MV3**) that intercepts `.torrent` files and `magnet:` links and routes them **directly into the right destination folder** on **Synology Download Station** or **qBittorrent** — plus a full-screen **Torrent Organizer** for sorting, moving without breaking seeding, and cleaning up existing torrents.
+A browser extension (**Chrome / Edge / Brave / Vivaldi MV3**) that intercepts `.torrent` files and `magnet:` links and routes them **directly into the right destination folder** on **Synology Download Station** or **qBittorrent** — plus a full-screen **Torrent Organizer** for sorting, moving without breaking seeding, and cleaning up existing torrents.
 
 ---
 
@@ -72,14 +72,11 @@ Synology Download Station has no built-in API to move existing tasks between fol
 ## Installation
 
 ### Option A: From GitHub Releases (ZIP)
-1. Download `TrackerPath-v<version>-chrome.zip` (or `-firefox.zip`) from the **Releases** page and extract it into a permanent folder.
+1. Download `TrackerPath-v<version>-chrome.zip` from the **Releases** page and extract it into a permanent folder.
 2. **Chrome / Edge / Brave / Vivaldi:**
    - Open `chrome://extensions`
    - Enable **Developer mode**
    - Click **Load unpacked** and select the extracted folder.
-3. **Firefox:**
-   - Open `about:debugging#/runtime/this-firefox`
-   - Click **Load Temporary Add-on...** and pick `manifest.json` inside the extracted folder.
 
 ### Option B: Build from Source
 
@@ -92,15 +89,15 @@ npm test
 npm run build
 ```
 
-For clean production archives without `.map` sourcemaps (generated in `release/`):
+For a clean production archive without `.map` sourcemaps (generated in `release/`):
 
 ```bash
 npm run package
 ```
 
 Outputs:
-- Unpacked directories: `dist/chrome/` and `dist/firefox/`
-- Release ZIPs: `release/TrackerPath-v<version>-chrome.zip` and `release/TrackerPath-v<version>-firefox.zip`
+- Unpacked directory: `dist/chrome/`
+- Release ZIP: `release/TrackerPath-v<version>-chrome.zip`
 
 ---
 

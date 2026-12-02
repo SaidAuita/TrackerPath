@@ -1,5 +1,6 @@
 import { applyDomTranslations, getDateLocale, getEffectiveLanguage, setCurrentLanguage, t } from '../core/i18n';
 import { sendBgMessage, type BatchActionResult, type TaskListResponse } from '../core/messages';
+import { requestOriginPermission } from '../core/permissions';
 import {
   analyzeCrossVolumeMove,
   resolveTargetPath,
@@ -807,7 +808,14 @@ serverSelect.addEventListener('change', () => {
   void loadTasks();
 });
 
-refreshBtn.addEventListener('click', () => void loadTasks());
+refreshBtn.addEventListener('click', async () => {
+  const srv = currentServer();
+  if (srv) {
+    await requestOriginPermission(srv.baseUrl);
+    if (srv.nasAgentUrl?.trim()) await requestOriginPermission(srv.nasAgentUrl);
+  }
+  await loadTasks();
+});
 
 async function init() {
   settings = await loadSettings();

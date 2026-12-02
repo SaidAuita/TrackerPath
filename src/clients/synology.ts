@@ -1,5 +1,6 @@
 import { bi } from '../core/i18n';
 import { normalizeSynologyDestination } from '../core/path-engine';
+import { assertOriginPermission } from '../core/permissions';
 import { extractMagnetInfo } from '../core/torrent-parser';
 import type {
   AddTorrentParams,
@@ -120,6 +121,7 @@ function mapSynoStatus(rawStatus: string, progress: number): RemoteTaskStatus {
 }
 
 async function fetchJsonWithTimeout(url: string, init?: RequestInit, timeoutMs = 15000): Promise<Record<string, any>> {
+  await assertOriginPermission(url);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {

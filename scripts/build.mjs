@@ -170,7 +170,7 @@ async function buildTarget(browser) {
   }
 }
 
-const targets = targetArg === 'all' ? ['chrome', 'firefox'] : [targetArg];
+const targets = targetArg === 'all' ? ['chrome'] : [targetArg];
 for (const target of targets) {
   await buildTarget(target);
 }

@@ -1,5 +1,6 @@
 import { bi } from '../core/i18n';
 import { normalizeQbitPath } from '../core/path-engine';
+import { assertOriginPermission } from '../core/permissions';
 import type {
   AddTorrentParams,
   AddTorrentResult,
@@ -49,6 +50,7 @@ function mapQbitState(state: string, progress: number): RemoteTaskStatus {
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 15000): Promise<Response> {
+  await assertOriginPermission(url);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -59,7 +61,12 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 1500
     });
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error(bi('Connection to qBittorrent timed out', 'Таймаут подключения к qBittorrent'));
+      throw new Error(
+        bi(
+          `Connection to qBittorrent timed out (${url})`,
+          `Таймаут подключения к qBittorrent (${url})`,
+        ),
+      );
     }
     if (err instanceof TypeError) {
       const origin = (() => {

@@ -157,6 +157,15 @@ async function syncQbitOriginRules(servers: ServerProfile[]): Promise<void> {
       }
     }
 
+    const extHost = (() => {
+      try {
+        return new URL(chrome.runtime.getURL('')).hostname;
+      } catch {
+        return '';
+      }
+    })();
+    const initiatorDomains = Array.from(new Set([extHost, chrome.runtime.id].filter(Boolean)));
+
     const addRules: chrome.declarativeNetRequest.Rule[] = [];
     let ruleOffset = 0;
     for (const origin of origins) {
@@ -180,7 +189,7 @@ async function syncQbitOriginRules(servers: ServerProfile[]): Promise<void> {
         },
         condition: {
           urlFilter: `${origin}/api/v2/*`,
-          initiatorDomains: [chrome.runtime.id],
+          initiatorDomains,
           resourceTypes: [
             'xmlhttprequest' as chrome.declarativeNetRequest.ResourceType,
             'other' as chrome.declarativeNetRequest.ResourceType,

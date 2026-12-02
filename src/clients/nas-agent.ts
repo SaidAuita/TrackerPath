@@ -1,4 +1,5 @@
 import { bi } from '../core/i18n';
+import { assertOriginPermission } from '../core/permissions';
 import type { ServerProfile } from '../core/types';
 
 export interface NasAgentHealth {
@@ -48,6 +49,7 @@ async function callAgent<T>(
   if (!baseUrl) {
     throw new Error(bi('NAS Agent URL is not configured in Synology server settings', 'Не указан URL NAS-агента в настройках сервера Synology'));
   }
+  await assertOriginPermission(baseUrl);
 
   const headers: Record<string, string> = {};
   if (server.nasAgentToken?.trim()) {
