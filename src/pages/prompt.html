@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title data-i18n="prompt.title">TrackerPath — Choose Folder</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    body {
+      padding: 14px;
+    }
+    .wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      font-weight: 700;
+      color: #60a5fa;
+      font-size: 14px;
+    }
+    .title {
+      font-weight: 600;
+      font-size: 14px;
+      word-break: break-word;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 4px;
+    }
+    .row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .check-label {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12.5px;
+      color: #d1d5db;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div class="brand" data-i18n="prompt.header">TrackerPath • Where to download?</div>
+      <button id="openOptionsBtn" class="btn btn-sm" data-i18n="common.settings">Settings</button>
+    </div>
+
+    <div class="card">
+      <div id="torrentTitle" class="title" data-i18n="prompt.loading">Loading...</div>
+      <div id="torrentMeta" class="meta"></div>
+    </div>
+
+    <div class="row">
+      <input id="subfolderInput" class="input" type="text" data-i18n-placeholder="common.subfolderPlaceholder" placeholder="Subfolder (optional)" />
+      <button id="fillNameBtn" class="btn btn-sm" data-i18n="common.fillNameBtn" data-i18n-title="common.fillNameTitle" title="Insert torrent title">+ Name</button>
+    </div>
+
+    <label class="check-label">
+      <input id="pausedCheck" type="checkbox" />
+      <span data-i18n="common.paused">Add paused</span>
+    </label>
+
+    <div id="presetList" class="preset-list"></div>
+    <div id="statusBanner" class="status-banner"></div>
+  </div>
+  <script type="module" src="prompt.js"></script>
+</body>
+</html>

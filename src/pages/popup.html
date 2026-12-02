@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>TrackerPath</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    body {
+      width: 430px;
+      min-height: 460px;
+      padding: 12px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 14.5px;
+      color: #60a5fa;
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      background: var(--surface);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 6px 8px;
+      border-radius: 7px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 12.5px;
+    }
+    .tab-btn.is-active {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+    .panel {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .panel.is-active {
+      display: flex;
+    }
+    .dropzone {
+      border: 1.5px dashed rgba(96, 165, 250, 0.45);
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+      background: rgba(59, 130, 246, 0.06);
+      cursor: pointer;
+      color: #bfdbfe;
+      font-size: 12.5px;
+    }
+    .dropzone.is-drag {
+      background: rgba(59, 130, 246, 0.18);
+      border-color: #60a5fa;
+    }
+    .task-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .task-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .task-title {
+      font-weight: 600;
+      font-size: 12.5px;
+      word-break: break-word;
+    }
+    .task-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      word-break: break-all;
+    }
+    .bar {
+      height: 5px;
+      background: var(--surface-2);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.2s;
+    }
+    .bar-fill.is-done {
+      background: var(--ok);
+    }
+    .row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .muted {
+      color: var(--muted);
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <img src="icons/icon-32.png" width="20" height="20" alt="" />
+      <span>TrackerPath</span>
+    </div>
+    <div class="row">
+      <button id="openManagerBtn" class="btn btn-sm" data-i18n-title="common.managerFull" title="Open Torrent Organizer">🗂 <span data-i18n="common.manager">Organizer</span></button>
+      <button id="openOptionsBtn" class="btn btn-sm">⚙ <span data-i18n="common.settings">Settings</span></button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn is-active" data-tab="send" data-i18n="popup.tab.send">Send</button>
+    <button class="tab-btn" data-tab="tasks" data-i18n="popup.tab.tasks">Tasks</button>
+    <button class="tab-btn" data-tab="history" data-i18n="popup.tab.history">History</button>
+  </div>
+
+  <div id="panel-send" class="panel is-active">
+    <div id="dropzone" class="dropzone">
+      <span data-i18n="popup.dropzone">Drop .torrent here or click to choose a file</span>
+      <input id="fileInput" type="file" accept=".torrent,application/x-bittorrent" hidden />
+    </div>
+
+    <input id="magnetInput" class="input" type="text" data-i18n-placeholder="popup.magnetPlaceholder" placeholder="Or paste magnet:?xt=urn:btih:..." />
+
+    <div id="manualPreview" class="card" style="display:none;">
+      <div id="manualTitle" style="font-weight:600;word-break:break-word;"></div>
+      <div id="manualMeta" class="muted" style="margin-top:3px;"></div>
+    </div>
+
+    <div class="row">
+      <input id="subfolderInput" class="input" type="text" data-i18n-placeholder="common.subfolderPlaceholder" placeholder="Subfolder (optional)" />
+      <label class="row muted" style="white-space:nowrap;cursor:pointer;">
+        <input id="pausedCheck" type="checkbox" /> <span data-i18n="popup.pauseShort">Paused</span>
+      </label>
+    </div>
+
+    <div id="sendPresets" class="preset-list"></div>
+    <div id="sendStatus" class="status-banner"></div>
+  </div>
+
+  <div id="panel-tasks" class="panel">
+    <div class="row">
+      <select id="serverSelect" class="select"></select>
+      <button id="refreshTasksBtn" class="btn btn-sm" data-i18n="common.refresh">Refresh</button>
+    </div>
+    <div id="tasksStatus" class="status-banner"></div>
+    <div id="tasksList" style="display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto;"></div>
+  </div>
+
+  <div id="panel-history" class="panel">
+    <div class="row" style="justify-content:space-between;">
+      <span class="muted" data-i18n="popup.recentDispatches">Recent dispatches</span>
+      <button id="clearHistoryBtn" class="btn btn-sm" data-i18n="popup.clear">Clear</button>
+    </div>
+    <div id="historyList" style="display:flex;flex-direction:column;gap:8px;max-height:360px;overflow-y:auto;"></div>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

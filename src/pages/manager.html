@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title data-i18n="manager.title">TrackerPath — Torrent Organizer</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    body {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 18px 20px 48px;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .filters {
+      display: grid;
+      grid-template-columns: 2fr 1.6fr 1.2fr 1fr 0.8fr 0.8fr 0.9fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    @media (max-width: 1100px) {
+      .filters {
+        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      }
+    }
+    .bulk-bar {
+      position: sticky;
+      top: 8px;
+      z-index: 20;
+      background: #172554;
+      border: 1px solid rgba(96, 165, 250, 0.45);
+      border-radius: 12px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+    .bulk-bar.is-visible {
+      display: flex;
+    }
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    th, td {
+      padding: 9px 10px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    th {
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      user-select: none;
+      white-space: nowrap;
+    }
+    th.sortable {
+      cursor: pointer;
+    }
+    th.sortable:hover {
+      color: var(--text);
+    }
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.025);
+    }
+    tr.is-selected td {
+      background: rgba(59, 130, 246, 0.12);
+    }
+    .t-name {
+      font-weight: 600;
+      color: var(--text);
+      word-break: break-word;
+      max-width: 420px;
+    }
+    .t-path {
+      font-size: 11px;
+      color: var(--muted);
+      word-break: break-all;
+      margin-top: 2px;
+    }
+    .num {
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .pill-warn {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fcd34d;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+    .pill-ok {
+      color: #6ee7b7;
+      font-weight: 600;
+    }
+    .pill-low {
+      color: #fca5a5;
+    }
+    .summary-muted {
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+    .pager-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+      padding: 8px 2px;
+    }
+    .pager-ellipsis {
+      color: var(--muted);
+      padding: 0 4px;
+      font-size: 12px;
+      user-select: none;
+    }
+    .btn.is-current {
+      background: #2563eb;
+      border-color: #3b82f6;
+      color: #fff;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <img src="icons/icon-32.png" width="24" height="24" alt="" />
+      <span data-i18n="manager.heading">TrackerPath — Torrent Organizer</span>
+      <span id="summaryText" class="summary-muted"></span>
+    </div>
+    <div class="row">
+      <select id="serverSelect" class="select" style="width:240px;"></select>
+      <button id="refreshBtn" class="btn btn-primary" data-i18n="manager.refreshBtn">Refresh list</button>
+      <button id="openOptionsBtn" class="btn">⚙ <span data-i18n="common.settings">Settings</span></button>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:12px;">
+    <div class="filters">
+      <input id="searchInput" class="input" type="text" data-i18n-placeholder="manager.searchPh" placeholder="Search by title, path, tracker..." />
+      <select id="folderFilter" class="select">
+        <option value="__all__" data-i18n="manager.allFoldersSimple">All folders</option>
+      </select>
+      <select id="trackerFilter" class="select">
+        <option value="__all__" data-i18n="manager.allTrackers">All trackers</option>
+      </select>
+      <select id="statusFilter" class="select">
+        <option value="__all__" data-i18n="manager.anyStatus">Any status</option>
+        <option value="seeding" data-i18n="manager.stSeeding">Seeding</option>
+        <option value="moving" data-i18n="manager.stMoving">Moving</option>
+        <option value="completed" data-i18n="manager.stCompleted">Completed (paused)</option>
+        <option value="paused" data-i18n="manager.stPaused">Paused</option>
+        <option value="downloading" data-i18n="manager.stDownloading">Downloading</option>
+        <option value="error" data-i18n="manager.stError">Error</option>
+      </select>
+      <input id="minSizeGbInput" class="input" type="number" min="0" step="0.5" data-i18n-placeholder="manager.minSizePh" placeholder="Size ≥ GB" />
+      <input id="minRatioInput" class="input" type="number" min="0" step="0.1" data-i18n-placeholder="manager.minRatioPh" placeholder="Ratio ≥" />
+      <input id="maxSeedsInput" class="input" type="number" min="0" step="1" data-i18n-placeholder="manager.maxSeedsPh" placeholder="Seeds ≤ (rare)" />
+    </div>
+    <div class="row" style="justify-content:space-between;">
+      <span class="summary-muted" data-i18n="manager.shiftHint">Tip: hold Shift while clicking checkboxes to select a range of rows.</span>
+      <div class="row">
+        <label class="row summary-muted" style="gap:6px;">
+          <span data-i18n="manager.perPage">Per page:</span>
+          <select id="pageSizeSelect" class="select" style="width:auto;min-width:84px;">
+            <option value="50">50</option>
+            <option value="100">100</option>
+            <option value="200">200</option>
+            <option value="300">300</option>
+            <option value="all" data-i18n="manager.pageAll">All</option>
+          </select>
+        </label>
+        <button id="resetFiltersBtn" class="btn btn-sm" data-i18n="manager.resetFilters">Reset filters</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="bulkBar" class="bulk-bar">
+    <div class="row">
+      <strong id="selectedSummary">0</strong>
+      <button id="clearSelBtn" class="btn btn-sm" data-i18n="manager.clearSel">Clear selection</button>
+    </div>
+    <div class="row">
+      <select id="movePresetSelect" class="select" style="width:200px;">
+        <option value="" data-i18n="manager.choosePreset">Choose preset...</option>
+      </select>
+      <input id="movePathInput" class="input" type="text" style="width:260px;" data-i18n-placeholder="manager.movePathPh" placeholder="Target folder (destination)" />
+      <button id="moveBtn" class="btn btn-primary" data-i18n="manager.moveBtn">📦 Move</button>
+      <button id="pauseSelBtn" class="btn btn-sm">⏸ <span data-i18n="common.pause">Pause</span></button>
+      <button id="resumeSelBtn" class="btn btn-sm">▶ <span data-i18n="common.start">Start</span></button>
+      <button id="deleteTaskOnlyBtn" class="btn btn-sm btn-danger" data-i18n="manager.removeTasks">Remove tasks</button>
+      <button id="deleteWithFilesBtn" class="btn btn-sm btn-danger" data-i18n="manager.deleteWithFiles">🗑 Delete with files</button>
+    </div>
+    <div id="crossVolumeWarn" class="row" style="display:none;width:100%;padding-top:6px;border-top:1px solid rgba(255,255,255,0.12);color:#fde68a;font-size:12px;">
+      <span id="crossVolumeText"></span>
+      <button id="fixSameVolBtn" class="btn btn-sm" style="display:none;background:rgba(245,158,11,0.22);border-color:rgba(245,158,11,0.6);color:#fef3c7;"></button>
+    </div>
+  </div>
+
+  <div id="statusBanner" class="status-banner" style="margin-bottom:12px;"></div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:34px;"><input id="selectAllChk" type="checkbox" /></th>
+          <th class="sortable" data-sort="title" data-i18n="manager.colTitle">Title / Folder</th>
+          <th class="sortable" data-sort="status" data-i18n="manager.colStatus">Status</th>
+          <th class="sortable" data-sort="totalBytes" data-i18n="manager.colSize">Size</th>
+          <th class="sortable" data-sort="uploadedBytes" data-i18n="manager.colUploaded">Uploaded</th>
+          <th class="sortable" data-sort="ratio" data-i18n="manager.colRatio">Ratio</th>
+          <th class="sortable" data-sort="trackerSeeds" data-i18n="manager.colSeedsPeers">Seeds / Peers</th>
+          <th class="sortable" data-sort="trackerDomain" data-i18n="manager.colTracker">Tracker</th>
+          <th class="sortable" data-sort="addedAtMs" data-i18n="manager.colAdded">Added</th>
+        </tr>
+      </thead>
+      <tbody id="tasksTbody"></tbody>
+    </table>
+  </div>
+
+  <div id="pagerBar" class="pager-bar">
+    <span id="pageInfoText" class="summary-muted"></span>
+    <div id="pageButtons" class="row"></div>
+  </div>
+
+  <script type="module" src="manager.js"></script>
+</body>
+</html>

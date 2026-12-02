@@ -1,0 +1,23 @@
+{
+  "name": "trackerpath",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Route .torrent files and magnet links straight into configured Synology Download Station or qBittorrent preset folders with bulk torrent organizer.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs --target=all",
+    "build:release": "node scripts/build.mjs --target=all --release",
+    "build:chrome": "node scripts/build.mjs --target=chrome",
+    "build:firefox": "node scripts/build.mjs --target=firefox",
+    "package": "node scripts/package.mjs",
+    "watch": "node scripts/build.mjs --target=chrome --watch",
+    "test": "node --test tests/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.33",
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.2"
+  }
+}
