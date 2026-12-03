@@ -47,9 +47,18 @@ const minRatioInput = document.getElementById('minRatioInput') as HTMLInputEleme
 const maxSeedsInput = document.getElementById('maxSeedsInput') as HTMLInputElement;
 const pageSizeSelect = document.getElementById('pageSizeSelect') as HTMLSelectElement;
 const resetFiltersBtn = document.getElementById('resetFiltersBtn') as HTMLButtonElement;
-const pagerBar = document.getElementById('pagerBar')!;
-const pageInfoText = document.getElementById('pageInfoText')!;
-const pageButtons = document.getElementById('pageButtons')!;
+const pagerSlots = [
+  {
+    bar: document.getElementById('pagerBarTop')!,
+    info: document.getElementById('pageInfoTextTop')!,
+    buttons: document.getElementById('pageButtonsTop')!,
+  },
+  {
+    bar: document.getElementById('pagerBar')!,
+    info: document.getElementById('pageInfoText')!,
+    buttons: document.getElementById('pageButtons')!,
+  },
+];
 
 const bulkBar = document.getElementById('bulkBar')!;
 const selectedSummary = document.getElementById('selectedSummary')!;
@@ -371,20 +380,16 @@ function buildPageTokens(current: number, total: number): Array<number | 'ellips
 
 function renderPagination(total: number, totalPages: number, startIdx: number, endIdx: number) {
   if (total === 0) {
-    pagerBar.style.display = 'none';
+    for (const slot of pagerSlots) slot.bar.style.display = 'none';
     return;
   }
-  pagerBar.style.display = 'flex';
-  pageInfoText.textContent = t('manager.pageInfo', {
+  const infoText = t('manager.pageInfo', {
     from: startIdx + 1,
     to: endIdx,
     total,
     page: currentPage,
     pages: totalPages,
   });
-
-  pageButtons.innerHTML = '';
-  if (totalPages <= 1) return;
 
   const goTo = (page: number) => {
     const clamped = Math.min(Math.max(1, page), totalPages);
@@ -408,22 +413,31 @@ function renderPagination(total: number, totalPages: number, startIdx: number, e
     return b;
   };
 
-  pageButtons.appendChild(makeBtn('⏮', 1, currentPage <= 1));
-  pageButtons.appendChild(makeBtn('◀', currentPage - 1, currentPage <= 1));
+  const tokens = totalPages > 1 ? buildPageTokens(currentPage, totalPages) : [];
 
-  for (const tok of buildPageTokens(currentPage, totalPages)) {
-    if (tok === 'ellipsis') {
-      const span = document.createElement('span');
-      span.className = 'pager-ellipsis';
-      span.textContent = '…';
-      pageButtons.appendChild(span);
-    } else {
-      pageButtons.appendChild(makeBtn(String(tok), tok, false, tok === currentPage));
+  for (const slot of pagerSlots) {
+    slot.bar.style.display = 'flex';
+    slot.info.textContent = infoText;
+    slot.buttons.innerHTML = '';
+    if (totalPages <= 1) continue;
+
+    slot.buttons.appendChild(makeBtn('⏮', 1, currentPage <= 1));
+    slot.buttons.appendChild(makeBtn('◀', currentPage - 1, currentPage <= 1));
+
+    for (const tok of tokens) {
+      if (tok === 'ellipsis') {
+        const span = document.createElement('span');
+        span.className = 'pager-ellipsis';
+        span.textContent = '…';
+        slot.buttons.appendChild(span);
+      } else {
+        slot.buttons.appendChild(makeBtn(String(tok), tok, false, tok === currentPage));
+      }
     }
-  }
 
-  pageButtons.appendChild(makeBtn('▶', currentPage + 1, currentPage >= totalPages));
-  pageButtons.appendChild(makeBtn('⏭', totalPages, currentPage >= totalPages));
+    slot.buttons.appendChild(makeBtn('▶', currentPage + 1, currentPage >= totalPages));
+    slot.buttons.appendChild(makeBtn('⏭', totalPages, currentPage >= totalPages));
+  }
 }
 
 function renderTable() {
