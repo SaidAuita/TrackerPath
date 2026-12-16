@@ -3,12 +3,13 @@ import { sendBgMessage, type BatchActionResult, type TaskListResponse } from '..
 import { requestOriginPermission } from '../core/permissions';
 import {
   analyzeCrossVolumeMove,
+  formatMoveTargetPath,
   resolveTargetPath,
 } from '../core/path-engine';
 import { loadSettings } from '../core/storage';
-import { getTaskVisualState } from '../core/task-visual';
+import { getTaskVisualState, getVolumeSpaceSeverity } from '../core/task-visual';
 import { formatBytes } from '../core/torrent-parser';
-import type { BatchTaskDescriptor, PresetRule, RemoteTask, ServerProfile, TrackerPathSettings } from '../core/types';
+import type { BatchTaskDescriptor, PresetRule, RemoteTask, ServerProfile, TrackerPathSettings, VolumeSpaceInfo } from '../core/types';
 
 type SortKey =
   | 'title'
@@ -35,10 +36,13 @@ let pageSize: '50' | '100' | '200' | '300' | 'all' = '50';
 let loadSeq = 0;
 let movingPollTimer: ReturnType<typeof setTimeout> | null = null;
 let wasMoving = false;
+let isBulkBusy = false;
+let bulkLockEpoch = 0;
 
 const serverSelect = document.getElementById('serverSelect') as HTMLSelectElement;
 const refreshBtn = document.getElementById('refreshBtn') as HTMLButtonElement;
 const summaryText = document.getElementById('summaryText')!;
+const diskSpaceBadge = document.getElementById('diskSpaceBadge')!;
 const searchInput = document.getElementById('searchInput') as HTMLInputElement;
 const folderFilter = document.getElementById('folderFilter') as HTMLSelectElement;
 const trackerFilter = document.getElementById('trackerFilter') as HTMLSelectElement;
@@ -66,6 +70,7 @@ const selectedSummary = document.getElementById('selectedSummary')!;
 const clearSelBtn = document.getElementById('clearSelBtn') as HTMLButtonElement;
 const movePresetSelect = document.getElementById('movePresetSelect') as HTMLSelectElement;
 const movePathInput = document.getElementById('movePathInput') as HTMLInputElement;
+const uncPathInput = document.getElementById('uncPathInput') as HTMLInputElement;
 const moveBtn = document.getElementById('moveBtn') as HTMLButtonElement;
 const pauseSelBtn = document.getElementById('pauseSelBtn') as HTMLButtonElement;
 const resumeSelBtn = document.getElementById('resumeSelBtn') as HTMLButtonElement;
@@ -96,6 +101,32 @@ function setBanner(kind: 'busy' | 'ok' | 'err' | 'none', text = '') {
 
 function currentServer(): ServerProfile | undefined {
   return settings.servers.find((s) => s.id === serverSelect.value);
+}
+
+function renderDiskSpace(volumes?: VolumeSpaceInfo[]) {
+  if (!volumes || volumes.length === 0) {
+    diskSpaceBadge.style.display = 'none';
+    diskSpaceBadge.textContent = '';
+    return;
+  }
+  const parts = volumes.map((v) =>
+    v.totalBytes && v.totalBytes > 0
+      ? t('manager.diskFreeTotal', {
+          label: v.label,
+          free: formatBytes(v.freeBytes),
+          total: formatBytes(v.totalBytes),
+        })
+      : t('manager.diskFreeOnly', {
+          label: v.label,
+          free: formatBytes(v.freeBytes),
+        }),
+  );
+  const severity = getVolumeSpaceSeverity(volumes[0]);
+  diskSpaceBadge.className = `badge ${
+    severity === 'crit' ? 'st-error' : severity === 'low' ? 'st-paused' : 'st-completed'
+  }`;
+  diskSpaceBadge.textContent = `💾 ${parts.join(' • ')}`;
+  diskSpaceBadge.style.display = 'inline-flex';
 }
 
 function populateMovePresets() {
@@ -235,6 +266,7 @@ function updateBulkBar() {
   selectAllChk.indeterminate =
     !allVisibleSelected && pageTasks.some((task) => selectedIds.has(task.id));
 
+  setBulkDisabled(isBulkBusy);
   updateCrossVolumeWarning();
 }
 
@@ -548,13 +580,17 @@ async function loadTasks(silent = false) {
   refreshBtn.disabled = false;
 
   if (!resp.ok) {
-    allTasks = [];
-    applyFiltersAndRender();
+    if (!silent || allTasks.length === 0) {
+      allTasks = [];
+      renderDiskSpace([]);
+      applyFiltersAndRender();
+    }
     setBanner('err', resp.error || t('popup.tasksLoadError'));
     return;
   }
 
   allTasks = resp.tasks;
+  renderDiskSpace(resp.volumes);
   const movingCount = allTasks.filter((task) => task.status === 'moving').length;
   const activeDownloadCount = allTasks.filter(
     (task) => task.status === 'downloading' || task.status === 'queued',
@@ -570,10 +606,13 @@ async function loadTasks(silent = false) {
     setBanner('none');
   }
 
-  if ((movingCount > 0 || activeDownloadCount > 0) && !document.hidden) {
+  if ((movingCount > 0 || activeDownloadCount > 0) && !document.hidden && !isBulkBusy) {
+    const delayMs = movingCount > 0 ? 2500 : 5000;
     movingPollTimer = setTimeout(() => {
-      void loadTasks(true);
-    }, 2500);
+      if (!isBulkBusy) {
+        void loadTasks(true);
+      }
+    }, delayMs);
   }
 
   // Prune selections no longer present
@@ -605,6 +644,30 @@ function setBulkDisabled(disabled: boolean) {
   deleteWithFilesBtn.disabled = disabled;
 }
 
+async function withBulkLock(action: () => Promise<void>) {
+  if (isBulkBusy) return;
+  const myEpoch = ++bulkLockEpoch;
+  if (movingPollTimer) {
+    clearTimeout(movingPollTimer);
+    movingPollTimer = null;
+  }
+  isBulkBusy = true;
+  setBulkDisabled(true);
+  try {
+    await action();
+  } catch (err) {
+    if (myEpoch === bulkLockEpoch) {
+      setBanner('err', err instanceof Error ? err.message : String(err));
+    }
+  } finally {
+    if (myEpoch === bulkLockEpoch) {
+      isBulkBusy = false;
+      setBulkDisabled(false);
+      updateBulkBar();
+    }
+  }
+}
+
 movePresetSelect.addEventListener('change', () => {
   const srv = currentServer();
   const preset: PresetRule | undefined = settings.presets.find((p) => p.id === movePresetSelect.value);
@@ -617,7 +680,21 @@ movePresetSelect.addEventListener('change', () => {
     preset: { ...preset, subfolderMode: 'none' },
     torrentTitle: '',
   });
+  uncPathInput.value = '';
   updateCrossVolumeWarning();
+});
+
+uncPathInput.addEventListener('input', () => {
+  const srv = currentServer();
+  if (!srv) return;
+  const raw = uncPathInput.value.trim();
+  if (!raw) return;
+  const converted = formatMoveTargetPath(srv.type, raw);
+  if (converted) {
+    movePresetSelect.value = '';
+    movePathInput.value = converted;
+    updateCrossVolumeWarning();
+  }
 });
 
 movePathInput.addEventListener('input', () => updateCrossVolumeWarning());
@@ -631,7 +708,11 @@ fixSameVolBtn.addEventListener('click', () => {
 
 moveBtn.addEventListener('click', async () => {
   const srv = currentServer();
-  const targetPath = movePathInput.value.trim();
+  const rawInput = movePathInput.value.trim() || uncPathInput.value.trim();
+  const targetPath = srv ? formatMoveTargetPath(srv.type, rawInput) : rawInput;
+  if (targetPath && movePathInput.value !== targetPath) {
+    movePathInput.value = targetPath;
+  }
   const selectedTasks = allTasks.filter((task) => selectedIds.has(task.id));
   if (!srv || selectedTasks.length === 0) return;
   if (!targetPath) {
@@ -669,25 +750,30 @@ moveBtn.addEventListener('click', async () => {
   }));
 
   const preset = settings.presets.find((p) => p.id === movePresetSelect.value);
-  setBulkDisabled(true);
-  setBanner('busy', t('manager.movingReq', { count: descriptors.length, path: targetPath }));
+  let shouldReload = false;
+  await withBulkLock(async () => {
+    setBanner('busy', t('manager.movingReq', { count: descriptors.length, path: targetPath }));
 
-  const res = await sendBgMessage<BatchActionResult>({
-    type: 'TP_MOVE_TASKS',
-    serverId: srv.id,
-    tasks: descriptors,
-    targetPath,
-    category: preset?.category,
+    const res = await sendBgMessage<BatchActionResult>({
+      type: 'TP_MOVE_TASKS',
+      serverId: srv.id,
+      tasks: descriptors,
+      targetPath,
+      category: preset?.category,
+    });
+
+    if (res?.ok) {
+      setBanner('ok', res.message);
+      selectedIds.clear();
+      shouldReload = true;
+    } else {
+      const errDetail = res?.errors?.[0] ? ` (${res.errors[0]})` : '';
+      setBanner('err', `${res?.message || t('common.error')}${errDetail}`);
+      if (res && res.succeeded > 0) shouldReload = true;
+    }
   });
-
-  setBulkDisabled(false);
-  if (res.ok) {
-    setBanner('ok', res.message);
-    selectedIds.clear();
+  if (shouldReload) {
     await loadTasks(true);
-  } else {
-    setBanner('err', `${res.message}${res.errors[0] ? ` (${res.errors[0]})` : ''}`);
-    if (res.succeeded > 0) await loadTasks();
   }
 });
 
@@ -695,28 +781,36 @@ pauseSelBtn.addEventListener('click', async () => {
   const srv = currentServer();
   const descriptors = getSelectedDescriptors();
   if (!srv || descriptors.length === 0) return;
-  setBulkDisabled(true);
-  setBanner('busy', t('manager.pausingReq', { count: descriptors.length }));
-  for (const d of descriptors) {
-    await sendBgMessage({ type: 'TP_PAUSE_TASK', serverId: srv.id, taskId: d.id });
+  let shouldReload = false;
+  await withBulkLock(async () => {
+    setBanner('busy', t('manager.pausingReq', { count: descriptors.length }));
+    for (const d of descriptors) {
+      await sendBgMessage({ type: 'TP_PAUSE_TASK', serverId: srv.id, taskId: d.id });
+    }
+    setBanner('ok', t('manager.pausedDone', { count: descriptors.length }));
+    shouldReload = true;
+  });
+  if (shouldReload) {
+    await loadTasks(true);
   }
-  setBulkDisabled(false);
-  setBanner('ok', t('manager.pausedDone', { count: descriptors.length }));
-  await loadTasks();
 });
 
 resumeSelBtn.addEventListener('click', async () => {
   const srv = currentServer();
   const descriptors = getSelectedDescriptors();
   if (!srv || descriptors.length === 0) return;
-  setBulkDisabled(true);
-  setBanner('busy', t('manager.resumingReq', { count: descriptors.length }));
-  for (const d of descriptors) {
-    await sendBgMessage({ type: 'TP_RESUME_TASK', serverId: srv.id, taskId: d.id });
+  let shouldReload = false;
+  await withBulkLock(async () => {
+    setBanner('busy', t('manager.resumingReq', { count: descriptors.length }));
+    for (const d of descriptors) {
+      await sendBgMessage({ type: 'TP_RESUME_TASK', serverId: srv.id, taskId: d.id });
+    }
+    setBanner('ok', t('manager.resumedDone', { count: descriptors.length }));
+    shouldReload = true;
+  });
+  if (shouldReload) {
+    await loadTasks(true);
   }
-  setBulkDisabled(false);
-  setBanner('ok', t('manager.resumedDone', { count: descriptors.length }));
-  await loadTasks();
 });
 
 async function handleDelete(deleteFiles: boolean) {
@@ -730,24 +824,29 @@ async function handleDelete(deleteFiles: boolean) {
     : t('manager.confirmDeleteTasks', { count: selected.length });
   if (!window.confirm(msg)) return;
 
-  setBulkDisabled(true);
-  setBanner('busy', t('manager.deletingReq', { count: selected.length }));
+  let shouldReload = false;
+  await withBulkLock(async () => {
+    setBanner('busy', t('manager.deletingReq', { count: selected.length }));
 
-  const res = await sendBgMessage<BatchActionResult>({
-    type: 'TP_DELETE_TASKS',
-    serverId: srv.id,
-    tasks: getSelectedDescriptors(),
-    deleteFiles,
+    const res = await sendBgMessage<BatchActionResult>({
+      type: 'TP_DELETE_TASKS',
+      serverId: srv.id,
+      tasks: getSelectedDescriptors(),
+      deleteFiles,
+    });
+
+    if (res?.ok) {
+      setBanner('ok', res.message);
+      selectedIds.clear();
+      shouldReload = true;
+    } else {
+      const errDetail = res?.errors?.[0] ? ` (${res.errors[0]})` : '';
+      setBanner('err', `${res?.message || t('common.error')}${errDetail}`);
+      shouldReload = true;
+    }
   });
-
-  setBulkDisabled(false);
-  if (res.ok) {
-    setBanner('ok', res.message);
-    selectedIds.clear();
+  if (shouldReload) {
     await loadTasks(true);
-  } else {
-    setBanner('err', `${res.message}${res.errors[0] ? ` (${res.errors[0]})` : ''}`);
-    await loadTasks();
   }
 }
 
@@ -816,10 +915,14 @@ document.querySelectorAll('th.sortable').forEach((th) => {
 });
 
 serverSelect.addEventListener('change', () => {
+  bulkLockEpoch++;
+  isBulkBusy = false;
+  setBulkDisabled(false);
   selectedIds.clear();
   lastClickedIdx = null;
   currentPage = 1;
   movePathInput.value = '';
+  uncPathInput.value = '';
   void chrome.storage.local.set({ [LAST_MANAGER_SERVER_KEY]: serverSelect.value });
   populateMovePresets();
   void loadTasks();

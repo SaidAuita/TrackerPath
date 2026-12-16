@@ -2,12 +2,20 @@ import { bi } from '../core/i18n';
 import { assertOriginPermission } from '../core/permissions';
 import type { ServerProfile } from '../core/types';
 
+export interface NasVolumeStat {
+  path: string;
+  totalBytes: number;
+  usedBytes: number;
+  freeBytes: number;
+}
+
 export interface NasAgentHealth {
   ok: boolean;
   version: string;
   postgresOk: boolean;
   downloadStationRunning?: boolean;
   volumes: string[];
+  volumeStats?: NasVolumeStat[];
 }
 
 export interface NasMoveItem {
@@ -32,6 +40,13 @@ export interface NasDeleteFilesRequest {
   destination: string;
   title: string;
   fileNames: string[];
+}
+
+export interface NasDeleteBatchResponse {
+  ok: boolean;
+  deleted: number;
+  failed: number;
+  errors: string[];
 }
 
 function cleanAgentUrl(url?: string): string {
@@ -110,5 +125,9 @@ export const nasAgentClient = {
 
   deleteFiles(server: ServerProfile, payload: NasDeleteFilesRequest): Promise<{ ok: boolean; deletedItems: string[] }> {
     return callAgent<{ ok: boolean; deletedItems: string[] }>(server, '/delete-files', 'POST', payload, 30000);
+  },
+
+  deleteBatch(server: ServerProfile, items: NasDeleteFilesRequest[]): Promise<NasDeleteBatchResponse> {
+    return callAgent<NasDeleteBatchResponse>(server, '/delete-batch', 'POST', { items }, 120000);
   },
 };

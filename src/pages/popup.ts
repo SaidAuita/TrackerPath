@@ -197,6 +197,7 @@ async function sendManualToPreset(preset: PresetRule) {
 // --- Tasks tab ---
 const LAST_TASKS_SERVER_KEY = 'trackerpath_last_tasks_server';
 const serverSelect = document.getElementById('serverSelect') as HTMLSelectElement;
+const tasksDiskSpaceEl = document.getElementById('tasksDiskSpace')!;
 const tasksStatusEl = document.getElementById('tasksStatus')!;
 const tasksListEl = document.getElementById('tasksList')!;
 let tasksRequestSeq = 0;
@@ -231,9 +232,29 @@ async function refreshTasks(silent = false) {
   if (mySeq !== tasksRequestSeq) return;
 
   if (!resp.ok) {
+    tasksDiskSpaceEl.style.display = 'none';
     tasksStatusEl.className = 'status-banner is-err';
     tasksStatusEl.textContent = resp.error || t('popup.tasksLoadError');
     return;
+  }
+
+  if (resp.volumes && resp.volumes.length > 0) {
+    const parts = resp.volumes.map((v) =>
+      v.totalBytes && v.totalBytes > 0
+        ? t('manager.diskFreeTotal', {
+            label: v.label,
+            free: formatBytes(v.freeBytes),
+            total: formatBytes(v.totalBytes),
+          })
+        : t('manager.diskFreeOnly', {
+            label: v.label,
+            free: formatBytes(v.freeBytes),
+          }),
+    );
+    tasksDiskSpaceEl.textContent = `💾 ${parts.join(' • ')}`;
+    tasksDiskSpaceEl.style.display = 'block';
+  } else {
+    tasksDiskSpaceEl.style.display = 'none';
   }
 
   const prevScroll = tasksListEl.scrollTop;

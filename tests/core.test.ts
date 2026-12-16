@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   analyzeCrossVolumeMove,
+  formatMoveTargetPath,
   getPathVolumeRoot,
   joinClientPaths,
   normalizeQbitPath,
@@ -17,7 +18,7 @@ import {
 } from '../src/core/torrent-parser.ts';
 import { setCurrentLanguage, t } from '../src/core/i18n.ts';
 import { sortRemoteTasks } from '../src/core/task-sort.ts';
-import { getTaskVisualState } from '../src/core/task-visual.ts';
+import { getTaskVisualState, getVolumeSpaceSeverity } from '../src/core/task-visual.ts';
 import type { PresetRule, RemoteTask, ServerProfile } from '../src/core/types.ts';
 
 function encodeBencodeString(str: string): Uint8Array {
@@ -118,10 +119,22 @@ test('parseTorrentBytes decodes single-file and multi-file bencode and computes 
   assert.equal(parsedMulti.fileCount, 2);
 });
 
-test('normalizeSynologyDestination strips volume prefix, UNC host and slashes', () => {
+test('normalizeSynologyDestination strips volume prefix, UNC host, outer quotes and slashes', () => {
   assert.equal(normalizeSynologyDestination('/volume1/video/Movies/'), 'video/Movies');
   assert.equal(normalizeSynologyDestination('volume2\\books\\SciFi'), 'books/SciFi');
   assert.equal(normalizeSynologyDestination('\\\\192.168.1.30\\TORRENT_2\\_Soft'), 'TORRENT_2/_Soft');
+  assert.equal(
+    normalizeSynologyDestination('"\\\\192.168.1.30\\cinema\\Фэнтези\\Властелин колец. Трилогия. The Lord of the Rings. Trilogy"'),
+    'cinema/Фэнтези/Властелин колец. Трилогия. The Lord of the Rings. Trilogy',
+  );
+  assert.equal(
+    formatMoveTargetPath('synology', '"\\\\192.168.1.30\\cinema\\Фэнтези\\Властелин колец"'),
+    'cinema/Фэнтези/Властелин колец',
+  );
+  assert.equal(
+    formatMoveTargetPath('qbittorrent', '"D:\\Downloads\\Movies\\"'),
+    'D:\\Downloads\\Movies',
+  );
   assert.equal(normalizeSynologyDestination('downloads'), 'downloads');
 });
 
@@ -209,6 +222,8 @@ test('sortRemoteTasks places active downloads first and newest completed tasks o
   const tasks: RemoteTask[] = [
     baseTask({ id: 'dbid_10', title: 'Old seeding', status: 'seeding', addedAtMs: 1000 }),
     baseTask({ id: 'dbid_50', title: 'Just finished', status: 'completed', addedAtMs: 5000 }),
+    baseTask({ id: 'dbid_45', title: 'Queued seeding', status: 'queued', progress: 1, addedAtMs: 7000 }),
+    baseTask({ id: 'dbid_55', title: 'Queued download', status: 'queued', progress: 0.2, addedAtMs: 3000 }),
     baseTask({ id: 'dbid_40', title: 'New seeding', status: 'seeding', addedAtMs: 4000 }),
     baseTask({ id: 'dbid_60', title: 'Downloading now', status: 'downloading', progress: 0.5, addedAtMs: 6000 }),
   ];
@@ -216,7 +231,7 @@ test('sortRemoteTasks places active downloads first and newest completed tasks o
   const sorted = sortRemoteTasks(tasks);
   assert.deepEqual(
     sorted.map((t) => t.title),
-    ['Downloading now', 'Just finished', 'New seeding', 'Old seeding'],
+    ['Downloading now', 'Queued download', 'Queued seeding', 'Just finished', 'New seeding', 'Old seeding'],
   );
 });
 
@@ -288,4 +303,11 @@ test('getTaskVisualState maps statuses and 0% stalled downloads to distinct visu
     getTaskVisualState({ status: 'moving', progress: 1, downloadSpeedBps: 0 }),
     'moving',
   );
+});
+
+test('getVolumeSpaceSeverity avoids false red alerts on large NAS volumes with hundreds of GB free', () => {
+  const gib = 1024 ** 3;
+  assert.equal(getVolumeSpaceSeverity({ freeBytes: 622 * gib, totalBytes: 16.2 * 1024 * gib }), 'ok');
+  assert.equal(getVolumeSpaceSeverity({ freeBytes: 80 * gib, totalBytes: 1024 * gib }), 'low');
+  assert.equal(getVolumeSpaceSeverity({ freeBytes: 15 * gib, totalBytes: 1024 * gib }), 'crit');
 });

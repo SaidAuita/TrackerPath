@@ -7,6 +7,7 @@ import type {
   ClientType,
   RemoteTask,
   ServerProfile,
+  VolumeSpaceInfo,
 } from '../core/types';
 import { qbittorrentClient } from './qbittorrent';
 import { synologyClient } from './synology';
@@ -28,6 +29,7 @@ export interface TorrentClientAdapter {
     tasks: BatchTaskDescriptor[],
     deleteFiles: boolean,
   ): Promise<BatchActionResult>;
+  getVolumeSpace?(server: ServerProfile): Promise<VolumeSpaceInfo[]>;
 }
 
 const ADAPTERS: Record<ClientType, TorrentClientAdapter> = {

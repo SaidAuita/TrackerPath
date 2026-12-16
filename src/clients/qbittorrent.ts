@@ -10,6 +10,7 @@ import type {
   RemoteTask,
   RemoteTaskStatus,
   ServerProfile,
+  VolumeSpaceInfo,
 } from '../core/types';
 
 function cleanBaseUrl(url: string): string {
@@ -444,6 +445,19 @@ export const qbittorrentClient = {
         ? bi(`Deleted tasks and files: ${hashes.length}`, `Удалено задач и файлов: ${hashes.length}`)
         : bi(`Removed tasks from list: ${hashes.length}`, `Удалено задач из списка: ${hashes.length}`),
     };
+  },
+
+  async getVolumeSpace(server: ServerProfile): Promise<VolumeSpaceInfo[]> {
+    const resp = await executeWithAuthRetry(server, '/api/v2/sync/maindata?rid=0', () => ({ method: 'GET' }));
+    const data = (await resp.json()) as Record<string, any>;
+    const free = Number(data?.server_state?.free_space_on_disk);
+    if (!Number.isFinite(free) || free < 0) return [];
+    return [
+      {
+        label: server.defaultRootPath?.trim() || 'Disk',
+        freeBytes: free,
+      },
+    ];
   },
 };
 

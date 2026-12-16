@@ -126,6 +126,12 @@ export interface ClientDiagnostics {
   message: string;
 }
 
+export interface VolumeSpaceInfo {
+  label: string;
+  freeBytes: number;
+  totalBytes?: number;
+}
+
 export type RemoteTaskStatus = 'queued' | 'downloading' | 'moving' | 'paused' | 'seeding' | 'completed' | 'error';
 
 export interface RemoteTask {

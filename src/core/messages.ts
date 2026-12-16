@@ -9,6 +9,7 @@ import type {
   RemoteTask,
   ServerProfile,
   TrackerPathSettings,
+  VolumeSpaceInfo,
 } from './types';
 
 export type BackgroundMessage =
@@ -61,6 +62,7 @@ export type ContentMessage = {
 export interface TaskListResponse {
   ok: boolean;
   tasks: RemoteTask[];
+  volumes?: VolumeSpaceInfo[];
   error?: string;
 }
 
@@ -78,7 +80,10 @@ export interface PendingFetchResponse {
 
 export type { BatchActionResult };
 
-export async function sendBgMessage<T = DispatchResponse>(msg: BackgroundMessage): Promise<T> {
+export async function sendBgMessage<T = DispatchResponse>(
+  msg: BackgroundMessage,
+  timeoutMs = 180000,
+): Promise<T> {
   if (typeof chrome === 'undefined' || !chrome.runtime?.id) {
     throw new Error(
       bi(
@@ -87,8 +92,21 @@ export async function sendBgMessage<T = DispatchResponse>(msg: BackgroundMessage
       ),
     );
   }
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return (await chrome.runtime.sendMessage(msg)) as T;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(
+          new Error(
+            bi(
+              'Background worker request timed out. Try refreshing the list.',
+              'Таймаут ожидания ответа от фонового процесса. Попробуйте обновить список.',
+            ),
+          ),
+        );
+      }, timeoutMs);
+    });
+    return (await Promise.race([chrome.runtime.sendMessage(msg) as Promise<T>, timeoutPromise])) as T;
   } catch (err) {
     const m = err instanceof Error ? err.message : String(err);
     if (m.includes('Extension context invalidated')) {
@@ -100,5 +118,7 @@ export async function sendBgMessage<T = DispatchResponse>(msg: BackgroundMessage
       );
     }
     throw err;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }

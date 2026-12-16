@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-TrackerPath NAS Agent v1.2.1 for Synology Download Station (DSM 6 / DSM 7).
+TrackerPath NAS Agent v1.2.3 for Synology Download Station (DSM 6 / DSM 7).
 
 Supports:
 - Exact per-torrent file resolution from /volume*/@download/<id>/<id>.torrent
@@ -22,6 +22,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -146,6 +147,27 @@ def control_download_station(action: str) -> None:
     proc = subprocess.run([synopkg, action, "DownloadStation"], capture_output=True, text=True, timeout=60, check=False)
     if proc.returncode != 0:
         raise RuntimeError(f"synopkg {action} DownloadStation failed: {proc.stderr or proc.stdout}")
+
+
+def wait_for_download_station_ready(timeout_sec: float = 20.0) -> None:
+    """Wait until Download Station daemon and RPC helper are running after start."""
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
+        has_scheduler = False
+        has_dbrpc = False
+        for path in glob.glob("/proc/[0-9]*/cmdline"):
+            try:
+                cmd = open(path, "rb").read()
+                if b"synodlscheduler" in cmd:
+                    has_scheduler = True
+                elif b"synodldbrpcd" in cmd:
+                    has_dbrpc = True
+            except Exception:
+                continue
+            if has_scheduler and has_dbrpc:
+                time.sleep(1.5)
+                return
+        time.sleep(0.5)
 
 
 def normalize_rel_dest(raw: str) -> str:
@@ -294,6 +316,7 @@ def read_resume_destination(resume_path: str) -> str:
 
 
 def patch_resume_destination(resume_path: str, new_abs_dir: str) -> None:
+    st = os.stat(resume_path)
     with open(resume_path, "rb") as f:
         parsed = bdecode(f.read())
     if not isinstance(parsed, dict):
@@ -303,7 +326,11 @@ def patch_resume_destination(resume_path: str, new_abs_dir: str) -> None:
     tmp_path = f"{resume_path}.tmp"
     with open(tmp_path, "wb") as f:
         f.write(encoded)
-    os.chmod(tmp_path, 0o600)
+    try:
+        os.chown(tmp_path, st.st_uid, st.st_gid)
+    except OSError:
+        pass
+    os.chmod(tmp_path, st.st_mode & 0o777)
     os.replace(tmp_path, resume_path)
 
 
@@ -500,6 +527,7 @@ def execute_move_batch(items: list[dict[str, Any]]) -> dict[str, Any]:
     finally:
         if needs_ds_restart:
             control_download_station("start")
+            wait_for_download_station_ready()
 
     return {
         "ok": len(errors) == 0,
@@ -559,6 +587,24 @@ def delete_task_files(body: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "deletedItems": deleted}
 
 
+def delete_batch(items: list[dict[str, Any]]) -> dict[str, Any]:
+    deleted_count = 0
+    errors: list[str] = []
+    for raw in items:
+        try:
+            delete_task_files(raw)
+            deleted_count += 1
+        except Exception as err:
+            label = str(raw.get("title") or raw.get("taskId") or "unknown")
+            errors.append(f"{label}: {err}")
+    return {
+        "ok": len(errors) == 0,
+        "deleted": deleted_count,
+        "failed": len(errors),
+        "errors": errors,
+    }
+
+
 def make_handler(auth_token: str):
     class AgentHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -592,15 +638,31 @@ def make_handler(auth_token: str):
                 return
             try:
                 if self.path.split("?")[0] == "/health":
+                    volumes = sorted(glob.glob("/volume[0-9]*"))
+                    volume_stats = []
+                    for vol in volumes:
+                        try:
+                            du = shutil.disk_usage(vol)
+                            volume_stats.append(
+                                {
+                                    "path": vol,
+                                    "totalBytes": du.total,
+                                    "usedBytes": du.used,
+                                    "freeBytes": du.free,
+                                }
+                            )
+                        except OSError:
+                            pass
                     self._send_json(
                         200,
                         {
                             "ok": True,
                             "agent": "trackerpath-synology-agent",
-                            "version": "1.2.1",
+                            "version": "1.2.4",
                             "postgresOk": check_postgres_available(),
                             "downloadStationRunning": is_download_station_running(),
-                            "volumes": sorted(glob.glob("/volume[0-9]*")),
+                            "volumes": volumes,
+                            "volumeStats": volume_stats,
                         },
                     )
                     return
@@ -634,6 +696,12 @@ def make_handler(auth_token: str):
                     self._send_json(200, res)
                 elif route == "/delete-files":
                     self._send_json(200, delete_task_files(body))
+                elif route == "/delete-batch":
+                    items = body.get("items") or []
+                    if not isinstance(items, list):
+                        raise ValueError("items must be a list")
+                    res = delete_batch(items)
+                    self._send_json(200 if res["ok"] else 207, res)
                 else:
                     self._send_json(404, {"ok": False, "error": "Unknown route"})
             except Exception as err:
@@ -650,7 +718,7 @@ def main() -> None:
     args = parser.parse_args()
 
     server = ThreadingHTTPServer((args.host, args.port), make_handler(args.token.strip()))
-    print(f"TrackerPath NAS Agent v1.2.1 listening on http://{args.host}:{args.port}")
+    print(f"TrackerPath NAS Agent v1.2.4 listening on http://{args.host}:{args.port}")
     server.serve_forever()
 
 

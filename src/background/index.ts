@@ -648,8 +648,11 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendRespon
             break;
           }
           const adapter = getClientAdapter(server.type);
-          const tasks = await adapter.listTasks(server, Boolean(msg.includeDetails));
-          sendResponse({ ok: true, tasks });
+          const [tasks, volumes] = await Promise.all([
+            adapter.listTasks(server, Boolean(msg.includeDetails)),
+            adapter.getVolumeSpace ? adapter.getVolumeSpace(server).catch(() => []) : Promise.resolve([]),
+          ]);
+          sendResponse({ ok: true, tasks, volumes });
         } catch (err) {
           sendResponse({
             ok: false,

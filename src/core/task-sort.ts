@@ -1,17 +1,19 @@
-import type { RemoteTask, RemoteTaskStatus } from './types';
+import type { RemoteTask } from './types';
 
-function statusGroupRank(status: RemoteTaskStatus): number {
-  switch (status) {
+function statusGroupRank(task: RemoteTask): number {
+  switch (task.status) {
     case 'downloading':
+      return task.progress > 0 || task.downloadSpeedBps > 0 ? 0 : 1;
     case 'moving':
-    case 'queued':
       return 0;
+    case 'queued':
+      return task.progress < 1 ? 1 : 2;
     case 'error':
-      return 1;
+      return 3;
     case 'paused':
     case 'completed':
     case 'seeding':
-      return 2;
+      return 4;
   }
 }
 
@@ -22,11 +24,11 @@ function extractNumericTaskId(id: string): number {
 
 /**
  * Sorts remote tasks so active downloads appear at the top, followed by
- * the most recently added/completed tasks first (newest on top).
+ * queued downloads, then completed/seeding tasks newest-first.
  */
 export function sortRemoteTasks(tasks: RemoteTask[]): RemoteTask[] {
   return [...tasks].sort((a, b) => {
-    const rankDiff = statusGroupRank(a.status) - statusGroupRank(b.status);
+    const rankDiff = statusGroupRank(a) - statusGroupRank(b);
     if (rankDiff !== 0) return rankDiff;
 
     const aTime = Math.max(a.addedAtMs ?? 0, a.completedAtMs ?? 0);

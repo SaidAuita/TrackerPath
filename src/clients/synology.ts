@@ -11,6 +11,7 @@ import type {
   RemoteTask,
   RemoteTaskStatus,
   ServerProfile,
+  VolumeSpaceInfo,
 } from '../core/types';
 import { nasAgentClient } from './nas-agent';
 
@@ -230,6 +231,7 @@ async function callSynoGet(
   server: ServerProfile,
   cgiPath: string,
   params: Record<string, string>,
+  timeoutMs = 15000,
 ): Promise<Record<string, any>> {
   const baseUrl = cleanBaseUrl(server.baseUrl);
   const cacheKey = server.id || baseUrl;
@@ -241,7 +243,7 @@ async function callSynoGet(
     const root = await fetchJsonWithTimeout(url, {
       method: 'GET',
       headers: buildSynoHeaders(session),
-    });
+    }, timeoutMs);
 
     if (root.success === true) return root;
     const code = Number(root.error?.code ?? -1);
@@ -449,7 +451,7 @@ async function listTasksInternal(
     version,
     method: 'list',
     additional: includeDetails ? 'detail,transfer,tracker,file' : 'detail,transfer',
-  });
+  }, 30000);
   const tasks = Array.isArray(root.data?.tasks) ? (root.data.tasks as Record<string, any>[]) : [];
   return tasks.map(parseTaskObject).filter((t): t is RemoteTask => t !== null);
 }
@@ -699,7 +701,15 @@ export const synologyClient = {
 
   async listTasks(server: ServerProfile, includeDetails = false): Promise<RemoteTask[]> {
     const session = await ensureSession(server, false);
-    return listTasksInternal(server, session, includeDetails);
+    try {
+      return await listTasksInternal(server, session, includeDetails);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('100')) throw err;
+      await new Promise((r) => setTimeout(r, 1200));
+      const freshSession = await ensureSession(server, false);
+      return listTasksInternal(server, freshSession, includeDetails);
+    }
   },
 
   async pauseTask(server: ServerProfile, taskId: string): Promise<void> {
@@ -771,6 +781,21 @@ export const synologyClient = {
       })),
     );
 
+    if (res.restartedDownloadStation) {
+      const cacheKey = server.id || cleanBaseUrl(server.baseUrl);
+      sessionCache.delete(cacheKey);
+      for (let attempt = 0; attempt < 8; attempt++) {
+        await new Promise((r) => setTimeout(r, attempt === 0 ? 1200 : 1500));
+        try {
+          const fresh = await ensureSession(server, false);
+          await listTasksInternal(server, fresh, false);
+          break;
+        } catch {
+          // Download Station is still initializing after package restart
+        }
+      }
+    }
+
     return {
       ok: res.ok,
       succeeded: res.moved,
@@ -814,13 +839,20 @@ export const synologyClient = {
     };
 
     const ids = tasks.map((t) => t.id).filter(Boolean);
-    if (ids.length > 0) {
-      await callSynoGet(server, ep.path, {
-        api: ep.name,
-        version: String(ep.minVersion),
-        method: 'delete',
-        id: ids.join(','),
-      });
+    const chunkSize = 15;
+    for (let i = 0; i < ids.length; i += chunkSize) {
+      const chunk = ids.slice(i, i + chunkSize);
+      await callSynoGet(
+        server,
+        ep.path,
+        {
+          api: ep.name,
+          version: String(ep.minVersion),
+          method: 'delete',
+          id: chunk.join(','),
+        },
+        30000,
+      );
     }
 
     if (!deleteFiles) {
@@ -833,19 +865,31 @@ export const synologyClient = {
       };
     }
 
+    const deletePayloads = tasks.map((task) => ({
+      taskId: task.id,
+      destination: task.savePath,
+      title: task.title,
+      fileNames: task.rootContentNames ?? [],
+    }));
+
     let filesDeleted = 0;
-    const errors: string[] = [];
-    for (const task of tasks) {
-      try {
-        await nasAgentClient.deleteFiles(server, {
-          taskId: task.id,
-          destination: task.savePath,
-          title: task.title,
-          fileNames: task.rootContentNames ?? [],
-        });
-        filesDeleted++;
-      } catch (err) {
-        errors.push(`${task.title}: ${err instanceof Error ? err.message : String(err)}`);
+    let errors: string[] = [];
+    try {
+      const batchRes = await nasAgentClient.deleteBatch(server, deletePayloads);
+      filesDeleted = batchRes.deleted;
+      errors = batchRes.errors ?? [];
+    } catch (batchErr) {
+      const msg = batchErr instanceof Error ? batchErr.message : String(batchErr);
+      if (!msg.includes('404') && !msg.includes('Unknown route')) {
+        throw batchErr;
+      }
+      for (let idx = 0; idx < deletePayloads.length; idx++) {
+        try {
+          await nasAgentClient.deleteFiles(server, deletePayloads[idx]);
+          filesDeleted++;
+        } catch (err) {
+          errors.push(`${tasks[idx].title}: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
     }
 
@@ -859,5 +903,18 @@ export const synologyClient = {
           ? bi(`Deleted tasks and files: ${filesDeleted}`, `Удалено задач и файлов: ${filesDeleted}`)
           : bi(`Tasks removed, but file delete errors: ${errors.length}`, `Задачи удалены, но ошибок удаления файлов: ${errors.length}`),
     };
+  },
+
+  async getVolumeSpace(server: ServerProfile): Promise<VolumeSpaceInfo[]> {
+    if (!nasAgentClient.isConfigured(server)) return [];
+    const health = await nasAgentClient.checkHealth(server).catch(() => null);
+    if (!health?.volumeStats || !Array.isArray(health.volumeStats)) return [];
+    return health.volumeStats
+      .filter((v) => typeof v.freeBytes === 'number' && Number.isFinite(v.freeBytes))
+      .map((v) => ({
+        label: v.path,
+        freeBytes: v.freeBytes,
+        totalBytes: typeof v.totalBytes === 'number' && v.totalBytes > 0 ? v.totalBytes : undefined,
+      }));
   },
 };

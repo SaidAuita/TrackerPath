@@ -177,6 +177,7 @@
       <span data-i18n="manager.heading">TrackerPath — Torrent Organizer</span>
       <span id="appVersion" class="summary-muted"></span>
       <span id="summaryText" class="summary-muted"></span>
+      <span id="diskSpaceBadge" class="badge" style="display:none;"></span>
     </div>
     <div class="row">
       <select id="serverSelect" class="select" style="width:240px;"></select>
@@ -240,6 +241,9 @@
       <button id="resumeSelBtn" class="btn btn-sm">▶ <span data-i18n="common.start">Start</span></button>
       <button id="deleteTaskOnlyBtn" class="btn btn-sm btn-danger" data-i18n="manager.removeTasks">Remove tasks</button>
       <button id="deleteWithFilesBtn" class="btn btn-sm btn-danger" data-i18n="manager.deleteWithFiles">🗑 Delete with files</button>
+    </div>
+    <div class="row" style="width:100%;">
+      <input id="uncPathInput" class="input" type="text" style="flex:1;min-width:260px;" data-i18n-placeholder="manager.uncPathPh" placeholder='Paste Windows/UNC path ("\\192.168.1.30\share\folder") → auto-converts' />
     </div>
     <div id="crossVolumeWarn" class="row" style="display:none;width:100%;padding-top:6px;border-top:1px solid rgba(255,255,255,0.12);color:#fde68a;font-size:12px;">
       <span id="crossVolumeText"></span>

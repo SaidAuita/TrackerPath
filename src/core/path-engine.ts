@@ -17,13 +17,24 @@ export function sanitizeFolderSegment(raw: string, maxLength = 120): string {
   return cleaned.length > maxLength ? cleaned.slice(0, maxLength).trim() : cleaned;
 }
 
+function stripOuterQuotes(raw: string): string {
+  let s = raw.trim();
+  while (
+    s.length >= 2 &&
+    ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))
+  ) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
 /**
  * Normalizes a Synology Download Station destination path.
  * Download Station expects paths relative to a shared folder, e.g. `video/Movies`
  * (without leading `/`, `/volume1/`, etc.).
  */
 export function normalizeSynologyDestination(raw: string): string {
-  const trimmed = raw.trim();
+  const trimmed = stripOuterQuotes(raw);
   const isUnc = trimmed.startsWith('\\\\') || trimmed.startsWith('//');
   let clean = trimmed.replace(/\\/g, '/').replace(/^\/+/, '');
   if (isUnc) {
@@ -44,7 +55,7 @@ export function normalizeSynologyDestination(raw: string): string {
  * UNC paths (`\\NAS\Media`), or POSIX paths (`/downloads`).
  */
 export function normalizeQbitPath(raw: string): string {
-  const trimmed = raw.trim();
+  const trimmed = stripOuterQuotes(raw);
   if (!trimmed) return '';
 
   // UNC path: \\server\share\sub
@@ -135,6 +146,18 @@ export function joinClientPaths(clientType: ClientType, base: string, child: str
 
   if (!cleanPart) return normBase;
   return normBase.endsWith(sep) ? `${normBase}${cleanPart}` : `${normBase}${sep}${cleanPart}`;
+}
+
+/**
+ * Converts a pasted Windows/UNC/POSIX path (optionally wrapped in quotes)
+ * into the target client's destination path format.
+ */
+export function formatMoveTargetPath(clientType: ClientType, raw: string): string {
+  const cleaned = stripOuterQuotes(raw);
+  if (!cleaned) return '';
+  return clientType === 'synology'
+    ? normalizeSynologyDestination(cleaned)
+    : normalizeQbitPath(cleaned);
 }
 
 export interface ResolveTargetPathParams {
