@@ -17,6 +17,7 @@ import {
 } from '../src/core/torrent-parser.ts';
 import { setCurrentLanguage, t } from '../src/core/i18n.ts';
 import { sortRemoteTasks } from '../src/core/task-sort.ts';
+import { getTaskVisualState } from '../src/core/task-visual.ts';
 import type { PresetRule, RemoteTask, ServerProfile } from '../src/core/types.ts';
 
 function encodeBencodeString(str: string): Uint8Array {
@@ -248,4 +249,43 @@ test('analyzeCrossVolumeMove detects UNC vs drive-letter mismatch and suggests l
     targetPath: '\\\\192.168.1.30\\TORRENT_2\\_Soft',
   });
   assert.equal(synoShares.isCrossVolume, false);
+});
+
+test('getTaskVisualState maps statuses and 0% stalled downloads to distinct visual states', () => {
+  assert.equal(
+    getTaskVisualState({ status: 'downloading', progress: 0.2, downloadSpeedBps: 431000 }),
+    'downloading',
+  );
+  assert.equal(
+    getTaskVisualState({ status: 'downloading', progress: 0, downloadSpeedBps: 1024 }),
+    'downloading',
+  );
+  assert.equal(
+    getTaskVisualState({ status: 'downloading', progress: 0, downloadSpeedBps: 0 }),
+    'not-started',
+  );
+  assert.equal(
+    getTaskVisualState({ status: 'queued', progress: 0, downloadSpeedBps: 0 }),
+    'not-started',
+  );
+  assert.equal(
+    getTaskVisualState({ status: 'error', progress: 0, downloadSpeedBps: 0 }),
+    'error',
+  );
+  assert.equal(
+    getTaskVisualState({ status: 'paused', progress: 0.5, downloadSpeedBps: 0 }),
+    'paused',
+  );
+  assert.equal(
+    getTaskVisualState({ status: 'seeding', progress: 1, downloadSpeedBps: 0 }),
+    'seeding',
+  );
+  assert.equal(
+    getTaskVisualState({ status: 'completed', progress: 1, downloadSpeedBps: 0 }),
+    'completed',
+  );
+  assert.equal(
+    getTaskVisualState({ status: 'moving', progress: 1, downloadSpeedBps: 0 }),
+    'moving',
+  );
 });

@@ -73,12 +73,20 @@
     .task-item {
       background: var(--surface);
       border: 1px solid var(--border);
+      border-left: 3px solid var(--border);
       border-radius: 10px;
       padding: 10px;
       display: flex;
       flex-direction: column;
       gap: 6px;
     }
+    .task-item.st-downloading { border-left-color: #22c55e; }
+    .task-item.st-not-started { border-left-color: #6b7280; }
+    .task-item.st-paused { border-left-color: #f59e0b; }
+    .task-item.st-error { border-left-color: #ef4444; }
+    .task-item.st-seeding { border-left-color: #3b82f6; }
+    .task-item.st-completed { border-left-color: #14b8a6; }
+    .task-item.st-moving { border-left-color: #a855f7; }
     .task-top {
       display: flex;
       justify-content: space-between;
@@ -101,14 +109,25 @@
       border-radius: 999px;
       overflow: hidden;
     }
+    .bar.st-downloading { background: rgba(34, 197, 94, 0.18); }
+    .bar.st-not-started { background: rgba(156, 163, 175, 0.25); }
+    .bar.st-paused { background: rgba(245, 158, 11, 0.28); }
+    .bar.st-error { background: rgba(239, 68, 68, 0.45); }
+    .bar.st-seeding { background: rgba(59, 130, 246, 0.2); }
+    .bar.st-completed { background: rgba(20, 184, 166, 0.22); }
+    .bar.st-moving { background: rgba(168, 85, 247, 0.28); }
     .bar-fill {
       height: 100%;
       background: var(--accent);
       transition: width 0.2s;
     }
-    .bar-fill.is-done {
-      background: var(--ok);
-    }
+    .bar-fill.st-downloading { background: #22c55e; min-width: 3px; }
+    .bar-fill.st-not-started { background: #6b7280; }
+    .bar-fill.st-paused { background: #f59e0b; }
+    .bar-fill.st-error { background: #ef4444; }
+    .bar-fill.st-seeding { background: #3b82f6; }
+    .bar-fill.st-completed { background: #14b8a6; }
+    .bar-fill.st-moving { background: #a855f7; }
     .row {
       display: flex;
       gap: 6px;
@@ -125,6 +144,7 @@
     <div class="brand">
       <img src="icons/icon-32.png" width="20" height="20" alt="" />
       <span>TrackerPath</span>
+      <span id="appVersion" class="muted" style="font-size:11px;font-weight:600;"></span>
     </div>
     <div class="row">
       <button id="openManagerBtn" class="btn btn-sm" data-i18n-title="common.managerFull" title="Open Torrent Organizer">🗂 <span data-i18n="common.manager">Organizer</span></button>

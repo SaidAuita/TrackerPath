@@ -6,6 +6,7 @@ import {
   resolveTargetPath,
 } from '../core/path-engine';
 import { loadSettings } from '../core/storage';
+import { getTaskVisualState } from '../core/task-visual';
 import { formatBytes } from '../core/torrent-parser';
 import type { BatchTaskDescriptor, PresetRule, RemoteTask, ServerProfile, TrackerPathSettings } from '../core/types';
 
@@ -464,8 +465,10 @@ function renderTable() {
     const seedsText = task.trackerSeeds != null ? String(task.trackerSeeds) : '—';
     const peersText = task.trackerPeers != null ? String(task.trackerPeers) : '—';
     const isLowSeeds = task.trackerSeeds != null && task.trackerSeeds <= 2;
+    const visualState = getTaskVisualState(task);
 
     const tr = document.createElement('tr');
+    tr.className = `st-${visualState}`;
     if (isSel) tr.classList.add('is-selected');
 
     tr.innerHTML = `
@@ -474,7 +477,7 @@ function renderTable() {
         <div class="t-name"></div>
         <div class="t-path"></div>
       </td>
-      <td class="num"><span class="badge">${formatTaskStatus(task)}</span></td>
+      <td class="num"><span class="badge st-${visualState}">${formatTaskStatus(task)}</span></td>
       <td class="num">${formatBytes(task.totalBytes)}</td>
       <td class="num">${formatBytes(task.uploadedBytes ?? 0)}</td>
       <td class="num"><span class="${ratioClass}">${ratioVal.toFixed(2)}</span></td>
@@ -832,6 +835,8 @@ refreshBtn.addEventListener('click', async () => {
 });
 
 async function init() {
+  const versionEl = document.getElementById('appVersion');
+  if (versionEl) versionEl.textContent = `v${chrome.runtime.getManifest().version}`;
   settings = await loadSettings();
   setCurrentLanguage(settings.language);
   applyDomTranslations();

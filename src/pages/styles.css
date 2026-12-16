@@ -114,6 +114,34 @@ button, input, select, textarea {
   background: rgba(239, 68, 68, 0.18);
   color: #fca5a5;
 }
+.badge.st-downloading {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+}
+.badge.st-not-started {
+  background: rgba(156, 163, 175, 0.18);
+  color: #d1d5db;
+}
+.badge.st-paused {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+.badge.st-error {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+}
+.badge.st-seeding {
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+}
+.badge.st-completed {
+  background: rgba(20, 184, 166, 0.18);
+  color: #5eead4;
+}
+.badge.st-moving {
+  background: rgba(168, 85, 247, 0.2);
+  color: #d8b4fe;
+}
 
 .status-banner {
   padding: 9px 12px;

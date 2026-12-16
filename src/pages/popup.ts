@@ -3,6 +3,7 @@ import { sendBgMessage, type TaskListResponse } from '../core/messages';
 import { resolveTargetPath } from '../core/path-engine';
 import { clearHistory, loadHistory, loadSettings, suggestPresetId } from '../core/storage';
 import { sortRemoteTasks } from '../core/task-sort';
+import { getTaskVisualState } from '../core/task-visual';
 import {
   bytesToBase64,
   extractMagnetInfo,
@@ -253,20 +254,35 @@ async function refreshTasks(silent = false) {
       const pct = Math.round(task.progress * 100);
       const speed = task.downloadSpeedBps > 0 ? ` • ${formatBytes(task.downloadSpeedBps)}${speedUnit}` : '';
       const isPaused = task.status === 'paused' || task.status === 'completed';
+      const visualState = getTaskVisualState(task);
+      const statusLabel =
+        task.status === 'error'
+          ? `${t('manager.stRowError')} • `
+          : task.status === 'paused'
+            ? `${t('common.pause')} • `
+            : task.status === 'queued'
+              ? `${t('manager.stRowQueued')} • `
+              : task.status === 'moving'
+                ? `${t('manager.stRowMoving')} • `
+                : task.status === 'seeding'
+                  ? `${t('manager.stRowSeeding')} • `
+                  : task.status === 'completed'
+                    ? `${t('manager.stRowCompleted')} • `
+                    : '';
 
       const el = document.createElement('div');
-      el.className = 'task-item';
+      el.className = `task-item st-${visualState}`;
       el.innerHTML = `
         <div class="task-top">
           <div class="task-title"></div>
           <button class="btn btn-sm task-toggle-btn">${isPaused ? '▶' : '⏸'}</button>
         </div>
-        <div class="bar"><div class="bar-fill ${pct >= 100 ? 'is-done' : ''}" style="width:${pct}%"></div></div>
+        <div class="bar st-${visualState}"><div class="bar-fill st-${visualState}" style="width:${pct}%"></div></div>
         <div class="task-sub"></div>
       `;
       el.querySelector('.task-title')!.textContent = task.title || task.infoHash;
       el.querySelector('.task-sub')!.textContent =
-        `${pct}% • ${formatBytes(task.totalBytes)}${speed} • ${task.savePath || '—'}`;
+        `${statusLabel}${pct}% • ${formatBytes(task.totalBytes)}${speed} • ${task.savePath || '—'}`;
 
       const toggleBtn = el.querySelector('.task-toggle-btn') as HTMLButtonElement | null;
       toggleBtn?.addEventListener('click', async () => {
@@ -348,6 +364,8 @@ async function renderHistory() {
 }
 
 async function init() {
+  const versionEl = document.getElementById('appVersion');
+  if (versionEl) versionEl.textContent = `v${chrome.runtime.getManifest().version}`;
   settings = await loadSettings();
   setCurrentLanguage(settings.language);
   applyDomTranslations();
