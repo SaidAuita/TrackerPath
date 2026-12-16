@@ -26,6 +26,7 @@ interface SynoSession {
   sid: string;
   synoToken: string;
   apis: Record<string, SynoEndpointInfo>;
+  apisQueried: boolean;
 }
 
 const API_AUTH = 'SYNO.API.Auth';
@@ -150,13 +151,13 @@ async function fetchJsonWithTimeout(url: string, init?: RequestInit, timeoutMs =
   }
 }
 
-async function queryApiInfo(baseUrl: string): Promise<Record<string, SynoEndpointInfo>> {
+async function queryApiInfo(baseUrl: string): Promise<{ apis: Record<string, SynoEndpointInfo>; ok: boolean }> {
   const query = [API_AUTH, API_DS1_TASK, API_DS2_TASK, API_FS_CREATE_FOLDER, API_FS_LIST].join(',');
   const url = `${baseUrl}/webapi/query.cgi?api=SYNO.API.Info&version=1&method=query&query=${encodeURIComponent(query)}`;
   try {
-    const root = await fetchJsonWithTimeout(url, { method: 'GET' }, 10000);
+    const root = await fetchJsonWithTimeout(url, { method: 'GET' }, 15000);
     const data = root.data as Record<string, any> | undefined;
-    if (!data) return {};
+    if (!data) return { apis: {}, ok: false };
     const out: Record<string, SynoEndpointInfo> = {};
     for (const [name, info] of Object.entries(data)) {
       if (!info || typeof info !== 'object') continue;
@@ -167,9 +168,20 @@ async function queryApiInfo(baseUrl: string): Promise<Record<string, SynoEndpoin
         maxVersion: Math.max(1, Number(info.maxVersion) || 1),
       };
     }
-    return out;
+    return { apis: out, ok: true };
   } catch {
-    return {};
+    return { apis: {}, ok: false };
+  }
+}
+
+function assertDownloadStationAvailable(session: SynoSession): void {
+  if (session.apisQueried && !session.apis[API_DS1_TASK] && !session.apis[API_DS2_TASK]) {
+    throw new Error(
+      bi(
+        'Download Station package is stopped or unavailable on Synology NAS (start it in DSM)',
+        'Пакет Download Station остановлен или недоступен на Synology NAS (запустите его в DSM)',
+      ),
+    );
   }
 }
 
@@ -183,7 +195,8 @@ async function ensureSession(server: ServerProfile, forceRefresh = false): Promi
     if (cached) return cached;
   }
 
-  const apis = await queryApiInfo(baseUrl);
+  const infoRes = await queryApiInfo(baseUrl);
+  const apis = infoRes.apis;
   const authEp = apis[API_AUTH] ?? { name: API_AUTH, path: 'entry.cgi', minVersion: 1, maxVersion: 7 };
   const authVersion = Math.min(7, Math.max(1, authEp.maxVersion));
 
@@ -203,7 +216,7 @@ async function ensureSession(server: ServerProfile, forceRefresh = false): Promi
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: form.toString(),
-  });
+  }, 35000);
 
   if (root.success !== true) {
     const code = Number(root.error?.code ?? -1);
@@ -214,7 +227,7 @@ async function ensureSession(server: ServerProfile, forceRefresh = false): Promi
   const synoToken = String(root.data?.synotoken ?? '');
   if (!sid) throw new Error(bi('Synology did not return a session SID', 'Synology не вернула SID сессии'));
 
-  const session: SynoSession = { sid, synoToken, apis };
+  const session: SynoSession = { sid, synoToken, apis, apisQueried: infoRes.ok };
   sessionCache.set(key, session);
   return session;
 }
@@ -240,10 +253,24 @@ async function callSynoGet(
   for (let attempt = 0; attempt < 2; attempt++) {
     const qs = new URLSearchParams({ ...params, _sid: session.sid });
     const url = `${baseUrl}/webapi/${cgiPath.replace(/^\/+/, '')}?${qs.toString()}`;
-    const root = await fetchJsonWithTimeout(url, {
-      method: 'GET',
-      headers: buildSynoHeaders(session),
-    }, timeoutMs);
+    let root: Record<string, any>;
+    try {
+      root = await fetchJsonWithTimeout(url, {
+        method: 'GET',
+        headers: buildSynoHeaders(session),
+      }, timeoutMs);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (attempt === 0 && (msg.includes('HTTP 403') || msg.includes('HTTP 404') || err instanceof SyntaxError)) {
+        sessionCache.delete(cacheKey);
+        session = await ensureSession(server, true);
+        if (params.api?.startsWith('SYNO.DownloadStation')) {
+          assertDownloadStationAvailable(session);
+        }
+        continue;
+      }
+      throw err;
+    }
 
     if (root.success === true) return root;
     const code = Number(root.error?.code ?? -1);
@@ -439,6 +466,7 @@ async function listTasksInternal(
   session: SynoSession,
   includeDetails = false,
 ): Promise<RemoteTask[]> {
+  assertDownloadStationAvailable(session);
   const ep = session.apis[API_DS1_TASK] ?? {
     name: API_DS1_TASK,
     path: 'DownloadStation/task.cgi',
@@ -451,7 +479,7 @@ async function listTasksInternal(
     version,
     method: 'list',
     additional: includeDetails ? 'detail,transfer,tracker,file' : 'detail,transfer',
-  }, 30000);
+  }, 35000);
   const tasks = Array.isArray(root.data?.tasks) ? (root.data.tasks as Record<string, any>[]) : [];
   return tasks.map(parseTaskObject).filter((t): t is RemoteTask => t !== null);
 }
@@ -700,14 +728,16 @@ export const synologyClient = {
   },
 
   async listTasks(server: ServerProfile, includeDetails = false): Promise<RemoteTask[]> {
+    const cacheKey = server.id || cleanBaseUrl(server.baseUrl);
     const session = await ensureSession(server, false);
     try {
       return await listTasksInternal(server, session, includeDetails);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (!msg.includes('100')) throw err;
+      if (!msg.includes('100') && !msg.includes('HTTP 403') && !msg.includes('HTTP 404')) throw err;
+      sessionCache.delete(cacheKey);
       await new Promise((r) => setTimeout(r, 1200));
-      const freshSession = await ensureSession(server, false);
+      const freshSession = await ensureSession(server, true);
       return listTasksInternal(server, freshSession, includeDetails);
     }
   },
