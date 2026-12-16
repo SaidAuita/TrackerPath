@@ -8,6 +8,9 @@ import type {
   PendingTorrentPayload,
   RemoteTask,
   ServerProfile,
+  ServiceControlAction,
+  ServiceControlResult,
+  ServiceControlStatus,
   TrackerPathSettings,
   VolumeSpaceInfo,
 } from './types';
@@ -49,6 +52,9 @@ export type BackgroundMessage =
       deleteFiles: boolean;
     }
   | { type: 'TP_ALLOW_BYPASS_URL'; url: string }
+  | { type: 'TP_CONTROL_SERVICE'; serverId: string; action: ServiceControlAction }
+  | { type: 'TP_OPEN_EXPLORER'; serverId: string; path: string }
+  | { type: 'TP_CHECK_NATIVE_HOST' }
   | { type: 'TP_OPEN_OPTIONS' }
   | { type: 'TP_OPEN_MANAGER' };
 
@@ -63,8 +69,25 @@ export interface TaskListResponse {
   ok: boolean;
   tasks: RemoteTask[];
   volumes?: VolumeSpaceInfo[];
+  serviceControl?: ServiceControlStatus;
   error?: string;
 }
+
+export interface OpenExplorerResult {
+  ok: boolean;
+  openedPath?: string;
+  fallbackParent?: boolean;
+  nativeHostMissing?: boolean;
+  error?: string;
+}
+
+export interface NativeHostCheckResult {
+  ok: boolean;
+  version?: string;
+  error?: string;
+}
+
+export type { ServiceControlResult };
 
 export interface TestServerResponse {
   ok: boolean;

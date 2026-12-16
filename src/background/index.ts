@@ -1,7 +1,8 @@
 import { getClientAdapter } from '../clients';
 import { setCurrentLanguage, t } from '../core/i18n';
 import type { BackgroundMessage, ContentMessage } from '../core/messages';
-import { resolveTargetPath } from '../core/path-engine';
+import { NATIVE_HOST_NAME } from '../core/native-installer';
+import { resolveExplorerPath, resolveTargetPath } from '../core/path-engine';
 import { appendHistory, loadSettings, suggestPresetId } from '../core/storage';
 import {
   base64ToBytes,
@@ -648,11 +649,21 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendRespon
             break;
           }
           const adapter = getClientAdapter(server.type);
-          const [tasks, volumes] = await Promise.all([
-            adapter.listTasks(server, Boolean(msg.includeDetails)),
+          const [tasksRes, volumes, serviceControl] = await Promise.all([
+            adapter
+              .listTasks(server, Boolean(msg.includeDetails))
+              .then((tasks) => ({ ok: true as const, tasks }))
+              .catch((err) => ({ ok: false as const, error: err instanceof Error ? err.message : String(err) })),
             adapter.getVolumeSpace ? adapter.getVolumeSpace(server).catch(() => []) : Promise.resolve([]),
+            adapter.getServiceStatus ? adapter.getServiceStatus(server).catch(() => null) : Promise.resolve(null),
           ]);
-          sendResponse({ ok: true, tasks, volumes });
+          sendResponse({
+            ok: tasksRes.ok,
+            tasks: tasksRes.ok ? tasksRes.tasks : [],
+            volumes,
+            serviceControl: serviceControl ?? undefined,
+            error: tasksRes.ok ? undefined : tasksRes.error,
+          });
         } catch (err) {
           sendResponse({
             ok: false,
@@ -689,6 +700,9 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendRespon
         break;
       }
       case 'TP_MOVE_TASKS': {
+        const keepAlive = setInterval(() => {
+          void chrome.runtime.getPlatformInfo();
+        }, 20000);
         try {
           const settings = await loadSettings();
           setCurrentLanguage(settings.language);
@@ -704,10 +718,15 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendRespon
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           sendResponse({ ok: false, succeeded: 0, failed: msg.tasks.length, errors: [message], message });
+        } finally {
+          clearInterval(keepAlive);
         }
         break;
       }
       case 'TP_DELETE_TASKS': {
+        const keepAlive = setInterval(() => {
+          void chrome.runtime.getPlatformInfo();
+        }, 20000);
         try {
           const settings = await loadSettings();
           setCurrentLanguage(settings.language);
@@ -718,6 +737,34 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendRespon
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           sendResponse({ ok: false, succeeded: 0, failed: msg.tasks.length, errors: [message], message });
+        } finally {
+          clearInterval(keepAlive);
+        }
+        break;
+      }
+      case 'TP_CONTROL_SERVICE': {
+        const keepAlive = setInterval(() => {
+          void chrome.runtime.getPlatformInfo();
+        }, 20000);
+        try {
+          const settings = await loadSettings();
+          setCurrentLanguage(settings.language);
+          const server = settings.servers.find((s) => s.id === msg.serverId);
+          if (!server) throw new Error(t('common.noServer'));
+          const adapter = getClientAdapter(server.type);
+          if (!adapter.controlService) {
+            throw new Error(t('common.error'));
+          }
+          const res = await adapter.controlService(server, msg.action);
+          sendResponse(res);
+        } catch (err) {
+          sendResponse({
+            ok: false,
+            running: false,
+            message: err instanceof Error ? err.message : String(err),
+          });
+        } finally {
+          clearInterval(keepAlive);
         }
         break;
       }
@@ -725,6 +772,71 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendRespon
         bypassUrls.add(msg.url);
         setTimeout(() => bypassUrls.delete(msg.url), 30000);
         sendResponse({ ok: true });
+        break;
+      }
+      case 'TP_OPEN_EXPLORER': {
+        try {
+          const settings = await loadSettings();
+          setCurrentLanguage(settings.language);
+          const server = settings.servers.find((s) => s.id === msg.serverId);
+          if (!server) throw new Error(t('common.noServer'));
+          const targetPath = resolveExplorerPath(server, msg.path);
+          if (!targetPath) {
+            throw new Error(t('explorer.invalidPath'));
+          }
+          if (!chrome.runtime?.sendNativeMessage) {
+            throw new Error(t('explorer.unsupported'));
+          }
+          const nativeResp = (await chrome.runtime.sendNativeMessage(NATIVE_HOST_NAME, {
+            action: 'open',
+            path: targetPath,
+          })) as { ok?: boolean; openedPath?: string; fallbackParent?: boolean; error?: string } | undefined;
+          if (!nativeResp?.ok) {
+            sendResponse({
+              ok: false,
+              error: nativeResp?.error || t('explorer.openError'),
+            });
+            break;
+          }
+          sendResponse({
+            ok: true,
+            openedPath: nativeResp.openedPath || targetPath,
+            fallbackParent: Boolean(nativeResp.fallbackParent),
+          });
+        } catch (err) {
+          const m = err instanceof Error ? err.message : String(err);
+          const missing =
+            m.includes('native messaging host not found') ||
+            m.includes('host has exited') ||
+            m.includes('Access to the specified native messaging host is forbidden');
+          sendResponse({
+            ok: false,
+            nativeHostMissing: missing,
+            error: missing ? t('explorer.hostMissing') : m,
+          });
+        }
+        break;
+      }
+      case 'TP_CHECK_NATIVE_HOST': {
+        try {
+          if (!chrome.runtime?.sendNativeMessage) {
+            sendResponse({ ok: false, error: t('explorer.unsupported') });
+            break;
+          }
+          const resp = (await chrome.runtime.sendNativeMessage(NATIVE_HOST_NAME, {
+            action: 'ping',
+          })) as { ok?: boolean; version?: string; error?: string } | undefined;
+          sendResponse({
+            ok: Boolean(resp?.ok),
+            version: resp?.version,
+            error: resp?.error,
+          });
+        } catch (err) {
+          sendResponse({
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
         break;
       }
       case 'TP_OPEN_OPTIONS': {

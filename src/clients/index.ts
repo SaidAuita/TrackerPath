@@ -7,6 +7,9 @@ import type {
   ClientType,
   RemoteTask,
   ServerProfile,
+  ServiceControlAction,
+  ServiceControlResult,
+  ServiceControlStatus,
   VolumeSpaceInfo,
 } from '../core/types';
 import { qbittorrentClient } from './qbittorrent';
@@ -30,6 +33,8 @@ export interface TorrentClientAdapter {
     deleteFiles: boolean,
   ): Promise<BatchActionResult>;
   getVolumeSpace?(server: ServerProfile): Promise<VolumeSpaceInfo[]>;
+  getServiceStatus?(server: ServerProfile): Promise<ServiceControlStatus | null>;
+  controlService?(server: ServerProfile, action: ServiceControlAction): Promise<ServiceControlResult>;
 }
 
 const ADAPTERS: Record<ClientType, TorrentClientAdapter> = {

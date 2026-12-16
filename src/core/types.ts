@@ -19,6 +19,8 @@ export interface ServerProfile {
   nasAgentUrl?: string;
   /** Optional secret token for TrackerPath NAS Agent */
   nasAgentToken?: string;
+  /** Optional Windows UNC root or mapped drive for opening folders in Explorer (e.g. \\192.168.1.30 or Z:) */
+  windowsNetworkRoot?: string;
 }
 
 export type SubfolderMode = 'none' | 'torrent_name' | 'ask';
@@ -172,6 +174,20 @@ export interface BatchActionResult {
   succeeded: number;
   failed: number;
   errors: string[];
+  message: string;
+}
+
+export type ServiceControlAction = 'start' | 'stop' | 'restart';
+
+export interface ServiceControlStatus {
+  supported: boolean;
+  running: boolean;
+  label?: string;
+}
+
+export interface ServiceControlResult {
+  ok: boolean;
+  running: boolean;
   message: string;
 }
 

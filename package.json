@@ -1,6 +1,6 @@
 {
   "name": "trackerpath",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "private": true,
   "description": "Route .torrent files and magnet links straight into configured Synology Download Station or qBittorrent preset folders with bulk torrent organizer.",
   "type": "module",

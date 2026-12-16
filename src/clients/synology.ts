@@ -11,9 +11,12 @@ import type {
   RemoteTask,
   RemoteTaskStatus,
   ServerProfile,
+  ServiceControlAction,
+  ServiceControlResult,
+  ServiceControlStatus,
   VolumeSpaceInfo,
 } from '../core/types';
-import { nasAgentClient } from './nas-agent';
+import { nasAgentClient, type NasAgentHealth } from './nas-agent';
 
 interface SynoEndpointInfo {
   name: string;
@@ -38,6 +41,22 @@ const API_FS_LIST = 'SYNO.FileStation.List';
 const SESSION_EXPIRED_CODES = new Set([105, 106, 107, 119]);
 
 const sessionCache = new Map<string, SynoSession>();
+const healthInFlight = new Map<string, Promise<NasAgentHealth | null>>();
+
+function getAgentHealthSafe(server: ServerProfile): Promise<NasAgentHealth | null> {
+  if (!nasAgentClient.isConfigured(server)) return Promise.resolve(null);
+  const key = server.id || cleanBaseUrl(server.nasAgentUrl ?? server.baseUrl);
+  const existing = healthInFlight.get(key);
+  if (existing) return existing;
+  const req = nasAgentClient
+    .checkHealth(server)
+    .catch(() => null)
+    .finally(() => {
+      healthInFlight.delete(key);
+    });
+  healthInFlight.set(key, req);
+  return req;
+}
 
 function cleanBaseUrl(url: string): string {
   return url.trim().replace(/\/+$/, '');
@@ -936,8 +955,7 @@ export const synologyClient = {
   },
 
   async getVolumeSpace(server: ServerProfile): Promise<VolumeSpaceInfo[]> {
-    if (!nasAgentClient.isConfigured(server)) return [];
-    const health = await nasAgentClient.checkHealth(server).catch(() => null);
+    const health = await getAgentHealthSafe(server);
     if (!health?.volumeStats || !Array.isArray(health.volumeStats)) return [];
     return health.volumeStats
       .filter((v) => typeof v.freeBytes === 'number' && Number.isFinite(v.freeBytes))
@@ -946,5 +964,50 @@ export const synologyClient = {
         freeBytes: v.freeBytes,
         totalBytes: typeof v.totalBytes === 'number' && v.totalBytes > 0 ? v.totalBytes : undefined,
       }));
+  },
+
+  async getServiceStatus(server: ServerProfile): Promise<ServiceControlStatus | null> {
+    if (!nasAgentClient.isConfigured(server)) return null;
+    const health = await getAgentHealthSafe(server);
+    if (!health) return null;
+    return {
+      supported: true,
+      running: Boolean(health.downloadStationRunning),
+      label: 'Download Station',
+    };
+  },
+
+  async controlService(server: ServerProfile, action: ServiceControlAction): Promise<ServiceControlResult> {
+    if (!nasAgentClient.isConfigured(server)) {
+      throw new Error(
+        bi(
+          'To start/stop Download Station from TrackerPath, configure NAS Agent in Settings → Synology NAS.',
+          'Для управления Download Station из TrackerPath настройте NAS-агент (Настройки → Synology NAS).',
+        ),
+      );
+    }
+    const res = await nasAgentClient.controlDownloadStation(server, action);
+    const cacheKey = server.id || cleanBaseUrl(server.baseUrl);
+    sessionCache.delete(cacheKey);
+
+    const running = Boolean(res.downloadStationRunning);
+    const message =
+      action === 'stop'
+        ? running
+          ? bi('Download Station is still running', 'Download Station всё ещё запущен')
+          : bi('Download Station stopped', 'Download Station остановлен')
+        : action === 'restart'
+          ? running
+            ? bi('Download Station restarted', 'Download Station перезапущен')
+            : bi('Download Station failed to restart', 'Не удалось перезапустить Download Station')
+          : running
+            ? bi('Download Station started', 'Download Station запущен')
+            : bi('Download Station failed to start', 'Не удалось запустить Download Station');
+
+    return {
+      ok: action === 'stop' ? !running : running,
+      running,
+      message,
+    };
   },
 };

@@ -1,15 +1,24 @@
 import { applyDomTranslations, getDateLocale, getEffectiveLanguage, setCurrentLanguage, t } from '../core/i18n';
-import { sendBgMessage, type BatchActionResult, type TaskListResponse } from '../core/messages';
+import { sendBgMessage, type BatchActionResult, type OpenExplorerResult, type ServiceControlResult, type TaskListResponse } from '../core/messages';
 import { requestOriginPermission } from '../core/permissions';
 import {
   analyzeCrossVolumeMove,
   formatMoveTargetPath,
+  resolveExplorerPath,
   resolveTargetPath,
 } from '../core/path-engine';
 import { loadSettings } from '../core/storage';
 import { getTaskVisualState, getVolumeSpaceSeverity } from '../core/task-visual';
 import { formatBytes } from '../core/torrent-parser';
-import type { BatchTaskDescriptor, PresetRule, RemoteTask, ServerProfile, TrackerPathSettings, VolumeSpaceInfo } from '../core/types';
+import type {
+  BatchTaskDescriptor,
+  PresetRule,
+  RemoteTask,
+  ServerProfile,
+  ServiceControlStatus,
+  TrackerPathSettings,
+  VolumeSpaceInfo,
+} from '../core/types';
 
 type SortKey =
   | 'title'
@@ -38,9 +47,12 @@ let movingPollTimer: ReturnType<typeof setTimeout> | null = null;
 let wasMoving = false;
 let isBulkBusy = false;
 let bulkLockEpoch = 0;
+let currentServiceStatus: ServiceControlStatus | null = null;
+let isDsBusy = false;
 
 const serverSelect = document.getElementById('serverSelect') as HTMLSelectElement;
 const refreshBtn = document.getElementById('refreshBtn') as HTMLButtonElement;
+const dsControlBtn = document.getElementById('dsControlBtn') as HTMLButtonElement;
 const summaryText = document.getElementById('summaryText')!;
 const diskSpaceBadge = document.getElementById('diskSpaceBadge')!;
 const searchInput = document.getElementById('searchInput') as HTMLInputElement;
@@ -127,6 +139,24 @@ function renderDiskSpace(volumes?: VolumeSpaceInfo[]) {
   }`;
   diskSpaceBadge.textContent = `💾 ${parts.join(' • ')}`;
   diskSpaceBadge.style.display = 'inline-flex';
+}
+
+function renderServiceControl(status?: ServiceControlStatus | null) {
+  currentServiceStatus = status?.supported ? status : null;
+  if (!currentServiceStatus) {
+    dsControlBtn.style.display = 'none';
+    dsControlBtn.textContent = '';
+    return;
+  }
+  dsControlBtn.style.display = 'inline-flex';
+  dsControlBtn.disabled = isDsBusy;
+  if (currentServiceStatus.running) {
+    dsControlBtn.className = 'btn btn-ds-running';
+    dsControlBtn.textContent = t('ds.stopBtn');
+  } else {
+    dsControlBtn.className = 'btn btn-ds-stopped';
+    dsControlBtn.textContent = t('ds.startBtn');
+  }
 }
 
 function populateMovePresets() {
@@ -528,7 +558,33 @@ function renderTable() {
     `;
 
     tr.querySelector('.t-name')!.textContent = task.title || task.infoHash;
-    tr.querySelector('.t-path')!.textContent = task.savePath || '—';
+    const pathEl = tr.querySelector('.t-path') as HTMLElement;
+    pathEl.textContent = task.savePath || '—';
+    const srv = currentServer();
+    const explorerPath = srv && task.savePath ? resolveExplorerPath(srv, task.savePath) : '';
+    if (srv && explorerPath) {
+      pathEl.classList.add('t-path-link');
+      pathEl.title = t('explorer.openTitle', { path: explorerPath });
+      pathEl.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const res = await sendBgMessage<OpenExplorerResult>({
+          type: 'TP_OPEN_EXPLORER',
+          serverId: srv.id,
+          path: task.savePath,
+        });
+        if (res.ok) {
+          const opened = res.openedPath || explorerPath;
+          setBanner(
+            'ok',
+            res.fallbackParent
+              ? t('explorer.openedParent', { path: opened })
+              : t('explorer.opened', { path: opened }),
+          );
+        } else {
+          setBanner('err', res.error || t('explorer.openError'));
+        }
+      });
+    }
     tr.querySelector('.t-tracker')!.textContent = task.trackerDomain || '—';
     tr.querySelector('.t-tracker-st')!.textContent =
       task.trackerStatus && task.trackerStatus.toLowerCase() !== 'working' ? task.trackerStatus : '';
@@ -580,9 +636,14 @@ async function loadTasks(silent = false) {
   refreshBtn.disabled = false;
 
   if (!resp.ok) {
+    if (resp.volumes && resp.volumes.length > 0) {
+      renderDiskSpace(resp.volumes);
+    } else if (!silent || allTasks.length === 0) {
+      renderDiskSpace([]);
+    }
+    renderServiceControl(resp.serviceControl);
     if (!silent || allTasks.length === 0) {
       allTasks = [];
-      renderDiskSpace([]);
       applyFiltersAndRender();
     }
     setBanner('err', resp.error || t('popup.tasksLoadError'));
@@ -591,6 +652,7 @@ async function loadTasks(silent = false) {
 
   allTasks = resp.tasks;
   renderDiskSpace(resp.volumes);
+  renderServiceControl(resp.serviceControl);
   const movingCount = allTasks.filter((task) => task.status === 'moving').length;
   const activeDownloadCount = allTasks.filter(
     (task) => task.status === 'downloading' || task.status === 'queued',
@@ -923,6 +985,7 @@ serverSelect.addEventListener('change', () => {
   currentPage = 1;
   movePathInput.value = '';
   uncPathInput.value = '';
+  renderServiceControl(null);
   void chrome.storage.local.set({ [LAST_MANAGER_SERVER_KEY]: serverSelect.value });
   populateMovePresets();
   void loadTasks();
@@ -935,6 +998,38 @@ refreshBtn.addEventListener('click', async () => {
     if (srv.nasAgentUrl?.trim()) await requestOriginPermission(srv.nasAgentUrl);
   }
   await loadTasks();
+});
+
+dsControlBtn.addEventListener('click', async () => {
+  const srv = currentServer();
+  if (!srv || !currentServiceStatus || isDsBusy) return;
+  const action = currentServiceStatus.running ? 'stop' : 'start';
+  if (action === 'stop' && !window.confirm(t('ds.confirmStop'))) {
+    return;
+  }
+  isDsBusy = true;
+  dsControlBtn.disabled = true;
+  setBanner('busy', t(action === 'stop' ? 'ds.stopping' : 'ds.starting'));
+  try {
+    if (srv.nasAgentUrl?.trim()) {
+      await requestOriginPermission(srv.nasAgentUrl);
+    }
+    const res = await sendBgMessage<ServiceControlResult>({
+      type: 'TP_CONTROL_SERVICE',
+      serverId: srv.id,
+      action,
+    });
+    renderServiceControl({ supported: true, running: res.running });
+    setBanner(res.ok ? 'ok' : 'err', res.message);
+    if (res.ok) {
+      await loadTasks(true);
+    }
+  } catch (err) {
+    setBanner('err', err instanceof Error ? err.message : String(err));
+  } finally {
+    isDsBusy = false;
+    dsControlBtn.disabled = false;
+  }
 });
 
 async function init() {

@@ -1,6 +1,6 @@
 import { applyDomTranslations, getDateLocale, getEffectiveLanguage, setCurrentLanguage, t } from '../core/i18n';
-import { sendBgMessage, type TaskListResponse } from '../core/messages';
-import { resolveTargetPath } from '../core/path-engine';
+import { sendBgMessage, type OpenExplorerResult, type ServiceControlResult, type TaskListResponse } from '../core/messages';
+import { resolveExplorerPath, resolveTargetPath } from '../core/path-engine';
 import { clearHistory, loadHistory, loadSettings, suggestPresetId } from '../core/storage';
 import { sortRemoteTasks } from '../core/task-sort';
 import { getTaskVisualState } from '../core/task-visual';
@@ -10,7 +10,14 @@ import {
   formatBytes,
   parseTorrentBytes,
 } from '../core/torrent-parser';
-import type { DispatchResponse, PresetRule, ServerProfile, TrackerPathSettings } from '../core/types';
+import type {
+  DispatchResponse,
+  PresetRule,
+  ServerProfile,
+  ServiceControlStatus,
+  TrackerPathSettings,
+  VolumeSpaceInfo,
+} from '../core/types';
 
 let settings: TrackerPathSettings;
 let loadedFile: { base64: string; fileName: string; title: string; infoHash: string; meta: string } | null = null;
@@ -197,11 +204,55 @@ async function sendManualToPreset(preset: PresetRule) {
 // --- Tasks tab ---
 const LAST_TASKS_SERVER_KEY = 'trackerpath_last_tasks_server';
 const serverSelect = document.getElementById('serverSelect') as HTMLSelectElement;
+const tasksDsControlBtn = document.getElementById('tasksDsControlBtn') as HTMLButtonElement;
 const tasksDiskSpaceEl = document.getElementById('tasksDiskSpace')!;
 const tasksStatusEl = document.getElementById('tasksStatus')!;
 const tasksListEl = document.getElementById('tasksList')!;
 let tasksRequestSeq = 0;
 let tasksPollTimer: ReturnType<typeof setTimeout> | null = null;
+let popupServiceStatus: ServiceControlStatus | null = null;
+let isPopupDsBusy = false;
+
+function renderPopupDiskSpace(volumes?: VolumeSpaceInfo[]) {
+  if (volumes && volumes.length > 0) {
+    const parts = volumes.map((v) =>
+      v.totalBytes && v.totalBytes > 0
+        ? t('manager.diskFreeTotal', {
+            label: v.label,
+            free: formatBytes(v.freeBytes),
+            total: formatBytes(v.totalBytes),
+          })
+        : t('manager.diskFreeOnly', {
+            label: v.label,
+            free: formatBytes(v.freeBytes),
+          }),
+    );
+    tasksDiskSpaceEl.textContent = `💾 ${parts.join(' • ')}`;
+    tasksDiskSpaceEl.style.display = 'block';
+  } else {
+    tasksDiskSpaceEl.style.display = 'none';
+  }
+}
+
+function renderPopupServiceControl(status?: ServiceControlStatus | null) {
+  popupServiceStatus = status?.supported ? status : null;
+  if (!popupServiceStatus) {
+    tasksDsControlBtn.style.display = 'none';
+    tasksDsControlBtn.textContent = '';
+    return;
+  }
+  tasksDsControlBtn.style.display = 'inline-flex';
+  tasksDsControlBtn.disabled = isPopupDsBusy;
+  if (popupServiceStatus.running) {
+    tasksDsControlBtn.className = 'btn btn-sm btn-ds-running';
+    tasksDsControlBtn.textContent = t('ds.stopShort');
+    tasksDsControlBtn.title = t('ds.stopBtn');
+  } else {
+    tasksDsControlBtn.className = 'btn btn-sm btn-ds-stopped';
+    tasksDsControlBtn.textContent = t('ds.startShort');
+    tasksDsControlBtn.title = t('ds.startBtn');
+  }
+}
 
 function stopTasksPolling() {
   if (tasksPollTimer) {
@@ -211,7 +262,39 @@ function stopTasksPolling() {
 }
 
 document.getElementById('refreshTasksBtn')?.addEventListener('click', () => void refreshTasks(false));
+tasksDsControlBtn.addEventListener('click', async () => {
+  const serverId = serverSelect.value;
+  if (!serverId || !popupServiceStatus || isPopupDsBusy) return;
+  const action = popupServiceStatus.running ? 'stop' : 'start';
+  if (action === 'stop' && !window.confirm(t('ds.confirmStop'))) {
+    return;
+  }
+  isPopupDsBusy = true;
+  tasksDsControlBtn.disabled = true;
+  tasksStatusEl.className = 'status-banner is-busy';
+  tasksStatusEl.textContent = t(action === 'stop' ? 'ds.stopping' : 'ds.starting');
+  try {
+    const res = await sendBgMessage<ServiceControlResult>({
+      type: 'TP_CONTROL_SERVICE',
+      serverId,
+      action,
+    });
+    renderPopupServiceControl({ supported: true, running: res.running });
+    tasksStatusEl.className = `status-banner ${res.ok ? 'is-ok' : 'is-err'}`;
+    tasksStatusEl.textContent = res.message;
+    if (res.ok) {
+      await refreshTasks(true);
+    }
+  } catch (err) {
+    tasksStatusEl.className = 'status-banner is-err';
+    tasksStatusEl.textContent = err instanceof Error ? err.message : String(err);
+  } finally {
+    isPopupDsBusy = false;
+    tasksDsControlBtn.disabled = false;
+  }
+});
 serverSelect.addEventListener('change', () => {
+  renderPopupServiceControl(null);
   void chrome.storage.local.set({ [LAST_TASKS_SERVER_KEY]: serverSelect.value });
   void refreshTasks(false);
 });
@@ -232,30 +315,15 @@ async function refreshTasks(silent = false) {
   if (mySeq !== tasksRequestSeq) return;
 
   if (!resp.ok) {
-    tasksDiskSpaceEl.style.display = 'none';
+    renderPopupDiskSpace(resp.volumes);
+    renderPopupServiceControl(resp.serviceControl);
     tasksStatusEl.className = 'status-banner is-err';
     tasksStatusEl.textContent = resp.error || t('popup.tasksLoadError');
     return;
   }
 
-  if (resp.volumes && resp.volumes.length > 0) {
-    const parts = resp.volumes.map((v) =>
-      v.totalBytes && v.totalBytes > 0
-        ? t('manager.diskFreeTotal', {
-            label: v.label,
-            free: formatBytes(v.freeBytes),
-            total: formatBytes(v.totalBytes),
-          })
-        : t('manager.diskFreeOnly', {
-            label: v.label,
-            free: formatBytes(v.freeBytes),
-          }),
-    );
-    tasksDiskSpaceEl.textContent = `💾 ${parts.join(' • ')}`;
-    tasksDiskSpaceEl.style.display = 'block';
-  } else {
-    tasksDiskSpaceEl.style.display = 'none';
-  }
+  renderPopupDiskSpace(resp.volumes);
+  renderPopupServiceControl(resp.serviceControl);
 
   const prevScroll = tasksListEl.scrollTop;
   tasksStatusEl.className = 'status-banner';
@@ -302,8 +370,43 @@ async function refreshTasks(silent = false) {
         <div class="task-sub"></div>
       `;
       el.querySelector('.task-title')!.textContent = task.title || task.infoHash;
-      el.querySelector('.task-sub')!.textContent =
-        `${statusLabel}${pct}% • ${formatBytes(task.totalBytes)}${speed} • ${task.savePath || '—'}`;
+      const subEl = el.querySelector('.task-sub')!;
+      subEl.textContent = `${statusLabel}${pct}% • ${formatBytes(task.totalBytes)}${speed} • `;
+      const pathSpan = document.createElement('span');
+      pathSpan.textContent = task.savePath || '—';
+      const srv = settings.servers.find((s) => s.id === serverId);
+      const explorerPath = srv && task.savePath ? resolveExplorerPath(srv, task.savePath) : '';
+      if (srv && explorerPath) {
+        pathSpan.style.cursor = 'pointer';
+        pathSpan.title = t('explorer.openTitle', { path: explorerPath });
+        pathSpan.addEventListener('mouseenter', () => {
+          pathSpan.style.color = '#93c5fd';
+          pathSpan.style.textDecoration = 'underline';
+        });
+        pathSpan.addEventListener('mouseleave', () => {
+          pathSpan.style.color = '';
+          pathSpan.style.textDecoration = '';
+        });
+        pathSpan.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const res = await sendBgMessage<OpenExplorerResult>({
+            type: 'TP_OPEN_EXPLORER',
+            serverId: srv.id,
+            path: task.savePath,
+          });
+          if (res.ok) {
+            const opened = res.openedPath || explorerPath;
+            tasksStatusEl.className = 'status-banner is-ok';
+            tasksStatusEl.textContent = res.fallbackParent
+              ? t('explorer.openedParent', { path: opened })
+              : t('explorer.opened', { path: opened });
+          } else {
+            tasksStatusEl.className = 'status-banner is-err';
+            tasksStatusEl.textContent = res.error || t('explorer.openError');
+          }
+        });
+      }
+      subEl.appendChild(pathSpan);
 
       const toggleBtn = el.querySelector('.task-toggle-btn') as HTMLButtonElement | null;
       toggleBtn?.addEventListener('click', async () => {

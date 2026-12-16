@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-TrackerPath NAS Agent v1.2.3 for Synology Download Station (DSM 6 / DSM 7).
+TrackerPath NAS Agent v1.2.5 for Synology Download Station (DSM 6 / DSM 7).
 
 Supports:
 - Exact per-torrent file resolution from /volume*/@download/<id>/<id>.torrent
@@ -22,6 +22,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -29,6 +30,7 @@ from typing import Any
 
 PSQL_CANDIDATES = ("/usr/bin/psql", "/usr/syno/pgsql/bin/psql")
 SYNOPKG_CANDIDATES = ("/usr/syno/bin/synopkg", "/bin/synopkg")
+DS_CONTROL_LOCK = threading.Lock()
 
 
 # --- Minimal strict Bencode codec ---
@@ -168,6 +170,27 @@ def wait_for_download_station_ready(timeout_sec: float = 20.0) -> None:
                 time.sleep(1.5)
                 return
         time.sleep(0.5)
+
+
+def control_ds_package(action: str) -> dict[str, Any]:
+    if action not in ("start", "stop", "restart"):
+        raise ValueError(f"Unsupported Download Station action: {action}")
+    with DS_CONTROL_LOCK:
+        running = is_download_station_running()
+        if action in ("stop", "restart") and running:
+            control_download_station("stop")
+            deadline = time.monotonic() + 15.0
+            while time.monotonic() < deadline and is_download_station_running():
+                time.sleep(0.5)
+        if action in ("start", "restart"):
+            if action == "restart" or not is_download_station_running():
+                control_download_station("start")
+            wait_for_download_station_ready(timeout_sec=35.0)
+        return {
+            "ok": True,
+            "action": action,
+            "downloadStationRunning": is_download_station_running(),
+        }
 
 
 def normalize_rel_dest(raw: str) -> str:
@@ -658,7 +681,7 @@ def make_handler(auth_token: str):
                         {
                             "ok": True,
                             "agent": "trackerpath-synology-agent",
-                            "version": "1.2.4",
+                            "version": "1.2.5",
                             "postgresOk": check_postgres_available(),
                             "downloadStationRunning": is_download_station_running(),
                             "volumes": volumes,
@@ -702,6 +725,9 @@ def make_handler(auth_token: str):
                         raise ValueError("items must be a list")
                     res = delete_batch(items)
                     self._send_json(200 if res["ok"] else 207, res)
+                elif route == "/ds/control":
+                    action = str(body.get("action") or "").strip().lower()
+                    self._send_json(200, control_ds_package(action))
                 else:
                     self._send_json(404, {"ok": False, "error": "Unknown route"})
             except Exception as err:
@@ -718,7 +744,7 @@ def main() -> None:
     args = parser.parse_args()
 
     server = ThreadingHTTPServer((args.host, args.port), make_handler(args.token.strip()))
-    print(f"TrackerPath NAS Agent v1.2.4 listening on http://{args.host}:{args.port}")
+    print(f"TrackerPath NAS Agent v1.2.5 listening on http://{args.host}:{args.port}")
     server.serve_forever()
 
 

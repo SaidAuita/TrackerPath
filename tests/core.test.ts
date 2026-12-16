@@ -7,6 +7,7 @@ import {
   joinClientPaths,
   normalizeQbitPath,
   normalizeSynologyDestination,
+  resolveExplorerPath,
   resolveTargetPath,
   sanitizeFolderSegment,
 } from '../src/core/path-engine.ts';
@@ -310,4 +311,35 @@ test('getVolumeSpaceSeverity avoids false red alerts on large NAS volumes with h
   assert.equal(getVolumeSpaceSeverity({ freeBytes: 622 * gib, totalBytes: 16.2 * 1024 * gib }), 'ok');
   assert.equal(getVolumeSpaceSeverity({ freeBytes: 80 * gib, totalBytes: 1024 * gib }), 'low');
   assert.equal(getVolumeSpaceSeverity({ freeBytes: 15 * gib, totalBytes: 1024 * gib }), 'crit');
+});
+
+test('resolveExplorerPath converts Synology and qBittorrent paths to Windows Explorer paths', () => {
+  assert.equal(
+    resolveExplorerPath(
+      { type: 'synology', baseUrl: 'http://192.168.1.30:5000' },
+      'video/_0_Сериалы/Ферма Кларксона',
+    ),
+    '\\\\192.168.1.30\\video\\_0_Сериалы\\Ферма Кларксона',
+  );
+  assert.equal(
+    resolveExplorerPath(
+      { type: 'synology', baseUrl: 'http://192.168.1.30:5000', windowsNetworkRoot: 'Z:' },
+      '/volume1/video/_0_Сериалы/2026',
+    ),
+    'Z:\\video\\_0_Сериалы\\2026',
+  );
+  assert.equal(
+    resolveExplorerPath(
+      { type: 'qbittorrent', baseUrl: 'http://127.0.0.1:8080' },
+      'T:/toorent_ready/_soft/',
+    ),
+    'T:\\toorent_ready\\_soft',
+  );
+  assert.equal(
+    resolveExplorerPath(
+      { type: 'qbittorrent', baseUrl: 'http://192.168.1.30:8080', windowsNetworkRoot: '\\\\192.168.1.30' },
+      '/downloads/movies',
+    ),
+    '\\\\192.168.1.30\\downloads\\movies',
+  );
 });

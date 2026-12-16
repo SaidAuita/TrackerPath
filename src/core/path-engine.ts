@@ -292,3 +292,42 @@ export function analyzeCrossVolumeMove(params: {
     suggestedSameVolumePath,
   };
 }
+
+export function resolveExplorerPath(
+  server: Pick<ServerProfile, 'type' | 'baseUrl' | 'windowsNetworkRoot'>,
+  savePath: string,
+): string {
+  const raw = savePath.trim();
+  if (!raw) return '';
+
+  const customRoot = server.windowsNetworkRoot?.trim().replace(/[/]+/g, '\\').replace(/\\+$/, '') ?? '';
+
+  if (server.type === 'synology') {
+    const cleanRel = normalizeSynologyDestination(raw).replace(/\//g, '\\').replace(/^\\+/, '');
+    if (!cleanRel) return '';
+
+    let root = customRoot;
+    if (!root) {
+      try {
+        const host = new URL(server.baseUrl).hostname;
+        if (host) root = `\\\\${host}`;
+      } catch {
+        root = '';
+      }
+    }
+    if (!root) return '';
+    return `${root}\\${cleanRel}`;
+  }
+
+  // qBittorrent: already a Windows UNC or drive path
+  if (raw.startsWith('\\\\') || raw.startsWith('//') || /^[a-zA-Z]:[/\\]/.test(raw)) {
+    return raw.replace(/\//g, '\\').replace(/\\+$/, '');
+  }
+
+  if (customRoot) {
+    const rel = raw.replace(/^[/\\]+/, '').replace(/\//g, '\\');
+    return rel ? `${customRoot}\\${rel}` : customRoot;
+  }
+
+  return '';
+}

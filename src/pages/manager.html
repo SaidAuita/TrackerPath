@@ -119,6 +119,15 @@
       word-break: break-all;
       margin-top: 2px;
     }
+    .t-path-link {
+      cursor: pointer;
+      display: inline-block;
+      transition: color 0.12s;
+    }
+    .t-path-link:hover {
+      color: #93c5fd;
+      text-decoration: underline;
+    }
     .num {
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
@@ -182,6 +191,7 @@
     <div class="row">
       <select id="serverSelect" class="select" style="width:240px;"></select>
       <button id="refreshBtn" class="btn btn-primary" data-i18n="manager.refreshBtn">Refresh list</button>
+      <button id="dsControlBtn" class="btn" style="display:none;"></button>
       <button id="openOptionsBtn" class="btn">⚙ <span data-i18n="common.settings">Settings</span></button>
     </div>
   </div>

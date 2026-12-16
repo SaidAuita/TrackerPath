@@ -1,6 +1,6 @@
 import { bi } from '../core/i18n';
 import { assertOriginPermission } from '../core/permissions';
-import type { ServerProfile } from '../core/types';
+import type { ServerProfile, ServiceControlAction } from '../core/types';
 
 export interface NasVolumeStat {
   path: string;
@@ -47,6 +47,12 @@ export interface NasDeleteBatchResponse {
   deleted: number;
   failed: number;
   errors: string[];
+}
+
+export interface NasDsControlResponse {
+  ok: boolean;
+  action: ServiceControlAction;
+  downloadStationRunning: boolean;
 }
 
 function cleanAgentUrl(url?: string): string {
@@ -129,5 +135,9 @@ export const nasAgentClient = {
 
   deleteBatch(server: ServerProfile, items: NasDeleteFilesRequest[]): Promise<NasDeleteBatchResponse> {
     return callAgent<NasDeleteBatchResponse>(server, '/delete-batch', 'POST', { items }, 120000);
+  },
+
+  controlDownloadStation(server: ServerProfile, action: ServiceControlAction): Promise<NasDsControlResponse> {
+    return callAgent<NasDsControlResponse>(server, '/ds/control', 'POST', { action }, 110000);
   },
 };

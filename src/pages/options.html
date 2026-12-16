@@ -175,6 +175,23 @@
     </div>
   </div>
 
+  <div class="section">
+    <div class="section-head">
+      <h2 data-i18n="options.secExplorer">4. Windows Explorer Integration (Click Paths to Open Folders)</h2>
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+      <p class="hint" style="margin:0;">
+        <span data-i18n="options.explorerHint">Allows opening torrent folders in Windows Explorer when clicking their paths. Download and run the 1-click .bat installer once for extension ID:</span>
+        <code id="explorerExtId"></code>
+      </p>
+      <div class="row">
+        <button id="explorerDownloadBtn" class="btn btn-primary btn-sm" data-i18n="options.explorerDownload">⬇ Download Installer (.bat)</button>
+        <button id="explorerCheckBtn" class="btn btn-sm" data-i18n="options.explorerCheck">Check status</button>
+      </div>
+      <div id="explorerStatus" class="status-banner"></div>
+    </div>
+  </div>
+
   <script type="module" src="options.js"></script>
 </body>
 </html>

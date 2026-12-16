@@ -31,6 +31,7 @@ function createManifest(browser) {
       'notifications',
       'tabs',
       'declarativeNetRequestWithHostAccess',
+      'nativeMessaging',
     ],
     host_permissions: ['http://*/*', 'https://*/*'],
     action: {

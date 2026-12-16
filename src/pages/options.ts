@@ -1,5 +1,6 @@
 import { applyDomTranslations, SUPPORTED_LANGUAGES, setCurrentLanguage, t } from '../core/i18n';
-import { sendBgMessage, type TestServerResponse } from '../core/messages';
+import { sendBgMessage, type NativeHostCheckResult, type TestServerResponse } from '../core/messages';
+import { buildWindowsInstallerBat } from '../core/native-installer';
 import { requestOriginPermission } from '../core/permissions';
 import { createDefaultSettings, loadSettings, saveSettings } from '../core/storage';
 import type { AppLanguage, PresetRule, ServerProfile, SubfolderMode, TrackerPathSettings } from '../core/types';
@@ -73,7 +74,7 @@ function renderServers() {
           <input class="input f-temp" type="text" />
         </div>
       </div>
-      <div class="grid-2" style="${isSyno ? '' : 'display:none;'}">
+      <div class="grid-3" style="${isSyno ? '' : 'display:none;'}">
         <div class="field">
           <label class="l-agent-url"></label>
           <input class="input f-agent-url" type="text" />
@@ -82,6 +83,14 @@ function renderServers() {
           <label class="l-agent-token"></label>
           <input class="input f-agent-token" type="password" />
         </div>
+        <div class="field">
+          <label class="l-win-root"></label>
+          <input class="input f-win-root" type="text" />
+        </div>
+      </div>
+      <div class="field" style="${isSyno ? 'display:none;' : 'max-width:360px;'}">
+        <label class="l-win-root-qbit"></label>
+        <input class="input f-win-root-qbit" type="text" />
       </div>
       <div class="status-banner srv-diag"></div>
     `;
@@ -96,6 +105,8 @@ function renderServers() {
     card.querySelector('.l-temp')!.textContent = t('options.srvTemp');
     card.querySelector('.l-agent-url')!.textContent = t('options.srvAgentUrl');
     card.querySelector('.l-agent-token')!.textContent = t('options.srvAgentToken');
+    card.querySelector('.l-win-root')!.textContent = t('options.srvWinRoot');
+    card.querySelector('.l-win-root-qbit')!.textContent = t('options.srvWinRoot');
 
     card.querySelector('.srv-heading')!.textContent = srv.name;
     const fName = card.querySelector('.f-name') as HTMLInputElement;
@@ -106,12 +117,16 @@ function renderServers() {
     const fTemp = card.querySelector('.f-temp') as HTMLInputElement;
     const fAgentUrl = card.querySelector('.f-agent-url') as HTMLInputElement;
     const fAgentToken = card.querySelector('.f-agent-token') as HTMLInputElement;
+    const fWinRoot = (isSyno
+      ? card.querySelector('.f-win-root')
+      : card.querySelector('.f-win-root-qbit')) as HTMLInputElement;
     const diagEl = card.querySelector('.srv-diag') as HTMLElement;
 
     fRoot.placeholder = isSyno ? 'downloads (video)' : t('options.srvRootQbitPh');
     fTemp.placeholder = t('options.srvTempPh');
     fAgentUrl.placeholder = t('options.srvAgentUrlPh');
     fAgentToken.placeholder = t('options.srvAgentTokenPh');
+    fWinRoot.placeholder = t('options.srvWinRootPh');
 
     fName.value = srv.name;
     fUrl.value = srv.baseUrl;
@@ -121,6 +136,7 @@ function renderServers() {
     fTemp.value = srv.tempDownloadPath ?? '';
     fAgentUrl.value = srv.nasAgentUrl ?? '';
     fAgentToken.value = srv.nasAgentToken ?? '';
+    fWinRoot.value = srv.windowsNetworkRoot ?? '';
 
     fName.addEventListener('input', () => {
       srv.name = fName.value;
@@ -134,6 +150,7 @@ function renderServers() {
     fTemp.addEventListener('input', () => (srv.tempDownloadPath = fTemp.value));
     fAgentUrl.addEventListener('input', () => (srv.nasAgentUrl = fAgentUrl.value));
     fAgentToken.addEventListener('input', () => (srv.nasAgentToken = fAgentToken.value));
+    fWinRoot.addEventListener('input', () => (srv.windowsNetworkRoot = fWinRoot.value));
 
     card.querySelector('.test-btn')?.addEventListener('click', async () => {
       diagEl.className = 'status-banner is-busy';
@@ -473,9 +490,41 @@ languageSelect.addEventListener('change', async () => {
   }, 1800);
 });
 
+const explorerExtIdEl = document.getElementById('explorerExtId');
+const explorerStatusEl = document.getElementById('explorerStatus') as HTMLElement | null;
+
+async function checkNativeExplorerHost() {
+  if (!explorerStatusEl) return;
+  const res = await sendBgMessage<NativeHostCheckResult>({ type: 'TP_CHECK_NATIVE_HOST' });
+  if (res.ok) {
+    explorerStatusEl.className = 'status-banner is-ok';
+    explorerStatusEl.textContent = t('options.explorerOk', { version: res.version || '1.0.0' });
+  } else {
+    explorerStatusEl.className = 'status-banner is-err';
+    explorerStatusEl.textContent = t('options.explorerErr');
+  }
+}
+
+document.getElementById('explorerCheckBtn')?.addEventListener('click', () => {
+  void checkNativeExplorerHost();
+});
+
+document.getElementById('explorerDownloadBtn')?.addEventListener('click', () => {
+  const batText = buildWindowsInstallerBat(chrome.runtime.id);
+  const blob = new Blob([batText], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'install-trackerpath-explorer.bat';
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
 async function init() {
+  if (explorerExtIdEl) explorerExtIdEl.textContent = chrome.runtime.id;
   settings = await loadSettings();
   applyAllTranslations();
+  void checkNativeExplorerHost();
 }
 
 document.getElementById('openManagerBtn')?.addEventListener('click', () => {
