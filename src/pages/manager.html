@@ -213,6 +213,7 @@
         <option value="paused" data-i18n="manager.stPaused">Paused</option>
         <option value="downloading" data-i18n="manager.stDownloading">Downloading</option>
         <option value="error" data-i18n="manager.stError">Error</option>
+        <option value="__missing__" data-i18n="manager.stMissing">Missing on disk</option>
       </select>
       <input id="minSizeGbInput" class="input" type="number" min="0" step="0.5" data-i18n-placeholder="manager.minSizePh" placeholder="Size ≥ GB" />
       <input id="minRatioInput" class="input" type="number" min="0" step="0.1" data-i18n-placeholder="manager.minRatioPh" placeholder="Ratio ≥" />
@@ -231,6 +232,7 @@
             <option value="all" data-i18n="manager.pageAll">All</option>
           </select>
         </label>
+        <button id="findMissingBtn" class="btn btn-sm" style="display:none;" data-i18n="manager.findMissing">🔍 Find missing files</button>
         <button id="resetFiltersBtn" class="btn btn-sm" data-i18n="manager.resetFilters">Reset filters</button>
       </div>
     </div>

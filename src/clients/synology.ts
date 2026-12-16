@@ -1010,4 +1010,26 @@ export const synologyClient = {
       message,
     };
   },
+
+  async findMissingFiles(server: ServerProfile, tasks: BatchTaskDescriptor[]): Promise<string[]> {
+    if (!nasAgentClient.isConfigured(server)) {
+      throw new Error(
+        bi(
+          'To check missing files on disk, configure NAS Agent in Settings → Synology NAS.',
+          'Для проверки отсутствующих файлов на диске настройте NAS-агент (Настройки → Synology NAS).',
+        ),
+      );
+    }
+    if (tasks.length === 0) return [];
+    const res = await nasAgentClient.checkMissingFiles(
+      server,
+      tasks.map((task) => ({
+        taskId: task.id,
+        destination: task.savePath,
+        title: task.title,
+        fileNames: task.rootContentNames ?? [],
+      })),
+    );
+    return Array.isArray(res.missingTaskIds) ? res.missingTaskIds : [];
+  },
 };

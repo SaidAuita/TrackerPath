@@ -55,6 +55,12 @@ export interface NasDsControlResponse {
   downloadStationRunning: boolean;
 }
 
+export interface NasCheckMissingResponse {
+  ok: boolean;
+  missingTaskIds: string[];
+  checked: number;
+}
+
 function cleanAgentUrl(url?: string): string {
   return (url ?? '').trim().replace(/\/+$/, '');
 }
@@ -139,5 +145,9 @@ export const nasAgentClient = {
 
   controlDownloadStation(server: ServerProfile, action: ServiceControlAction): Promise<NasDsControlResponse> {
     return callAgent<NasDsControlResponse>(server, '/ds/control', 'POST', { action }, 110000);
+  },
+
+  checkMissingFiles(server: ServerProfile, items: NasDeleteFilesRequest[]): Promise<NasCheckMissingResponse> {
+    return callAgent<NasCheckMissingResponse>(server, '/check-missing', 'POST', { items }, 45000);
   },
 };

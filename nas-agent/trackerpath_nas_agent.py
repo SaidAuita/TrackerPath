@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-TrackerPath NAS Agent v1.2.5 for Synology Download Station (DSM 6 / DSM 7).
+TrackerPath NAS Agent v1.2.6 for Synology Download Station (DSM 6 / DSM 7).
 
 Supports:
 - Exact per-torrent file resolution from /volume*/@download/<id>/<id>.torrent
@@ -628,6 +628,46 @@ def delete_batch(items: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def check_missing_files(items: list[dict[str, Any]]) -> dict[str, Any]:
+    missing_ids: list[str] = []
+    for raw in items:
+        task_id = str(raw.get("taskId") or "")
+        dest_raw = str(raw.get("destination") or "")
+        title = str(raw.get("title") or "")
+        file_names = raw.get("fileNames") or []
+        if not isinstance(file_names, list):
+            file_names = []
+        if not task_id or not dest_raw.strip():
+            continue
+
+        num_id = parse_numeric_task_id(task_id)
+        try:
+            _, dest_abs = resolve_synology_path(dest_raw)
+        except FileNotFoundError:
+            missing_ids.append(task_id)
+            continue
+        except Exception:
+            continue
+
+        if not os.path.isdir(dest_abs):
+            missing_ids.append(task_id)
+            continue
+
+        _, rel_paths = resolve_task_files_in_dir(
+            dest_abs,
+            num_id,
+            [str(x) for x in file_names],
+            title,
+        )
+        if not rel_paths:
+            continue
+
+        if not any(os.path.exists(os.path.join(dest_abs, r)) for r in rel_paths):
+            missing_ids.append(task_id)
+
+    return {"ok": True, "missingTaskIds": missing_ids, "checked": len(items)}
+
+
 def make_handler(auth_token: str):
     class AgentHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -681,7 +721,7 @@ def make_handler(auth_token: str):
                         {
                             "ok": True,
                             "agent": "trackerpath-synology-agent",
-                            "version": "1.2.5",
+                            "version": "1.2.6",
                             "postgresOk": check_postgres_available(),
                             "downloadStationRunning": is_download_station_running(),
                             "volumes": volumes,
@@ -728,6 +768,11 @@ def make_handler(auth_token: str):
                 elif route == "/ds/control":
                     action = str(body.get("action") or "").strip().lower()
                     self._send_json(200, control_ds_package(action))
+                elif route == "/check-missing":
+                    items = body.get("items") or []
+                    if not isinstance(items, list):
+                        raise ValueError("items must be a list")
+                    self._send_json(200, check_missing_files(items))
                 else:
                     self._send_json(404, {"ok": False, "error": "Unknown route"})
             except Exception as err:
@@ -744,7 +789,7 @@ def main() -> None:
     args = parser.parse_args()
 
     server = ThreadingHTTPServer((args.host, args.port), make_handler(args.token.strip()))
-    print(f"TrackerPath NAS Agent v1.2.5 listening on http://{args.host}:{args.port}")
+    print(f"TrackerPath NAS Agent v1.2.6 listening on http://{args.host}:{args.port}")
     server.serve_forever()
 
 

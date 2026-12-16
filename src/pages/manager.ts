@@ -1,5 +1,12 @@
 import { applyDomTranslations, getDateLocale, getEffectiveLanguage, setCurrentLanguage, t } from '../core/i18n';
-import { sendBgMessage, type BatchActionResult, type OpenExplorerResult, type ServiceControlResult, type TaskListResponse } from '../core/messages';
+import {
+  sendBgMessage,
+  type BatchActionResult,
+  type MissingFilesResult,
+  type OpenExplorerResult,
+  type ServiceControlResult,
+  type TaskListResponse,
+} from '../core/messages';
 import { requestOriginPermission } from '../core/permissions';
 import {
   analyzeCrossVolumeMove,
@@ -49,6 +56,9 @@ let isBulkBusy = false;
 let bulkLockEpoch = 0;
 let currentServiceStatus: ServiceControlStatus | null = null;
 let isDsBusy = false;
+const missingFileIds = new Set<string>();
+let hasScannedMissing = false;
+let isMissingCheckBusy = false;
 
 const serverSelect = document.getElementById('serverSelect') as HTMLSelectElement;
 const refreshBtn = document.getElementById('refreshBtn') as HTMLButtonElement;
@@ -63,6 +73,7 @@ const minSizeGbInput = document.getElementById('minSizeGbInput') as HTMLInputEle
 const minRatioInput = document.getElementById('minRatioInput') as HTMLInputElement;
 const maxSeedsInput = document.getElementById('maxSeedsInput') as HTMLInputElement;
 const pageSizeSelect = document.getElementById('pageSizeSelect') as HTMLSelectElement;
+const findMissingBtn = document.getElementById('findMissingBtn') as HTMLButtonElement;
 const resetFiltersBtn = document.getElementById('resetFiltersBtn') as HTMLButtonElement;
 const pagerSlots = [
   {
@@ -143,6 +154,7 @@ function renderDiskSpace(volumes?: VolumeSpaceInfo[]) {
 
 function renderServiceControl(status?: ServiceControlStatus | null) {
   currentServiceStatus = status?.supported ? status : null;
+  findMissingBtn.style.display = currentServiceStatus ? 'inline-flex' : 'none';
   if (!currentServiceStatus) {
     dsControlBtn.style.display = 'none';
     dsControlBtn.textContent = '';
@@ -362,7 +374,11 @@ function applyFiltersAndRender(resetPage = false) {
       if (task.savePath !== fVal) return false;
     }
     if (tVal !== '__all__' && task.trackerDomain !== tVal) return false;
-    if (sVal !== '__all__' && task.status !== sVal) return false;
+    if (sVal === '__missing__') {
+      if (!missingFileIds.has(task.id)) return false;
+    } else if (sVal !== '__all__' && task.status !== sVal) {
+      return false;
+    }
     if (Number.isFinite(minGb) && minGb > 0) {
       if (task.totalBytes < minGb * 1024 * 1024 * 1024) return false;
     }
@@ -558,6 +574,13 @@ function renderTable() {
     `;
 
     tr.querySelector('.t-name')!.textContent = task.title || task.infoHash;
+    if (missingFileIds.has(task.id)) {
+      const missBadge = document.createElement('span');
+      missBadge.className = 'badge st-error';
+      missBadge.style.marginLeft = '6px';
+      missBadge.textContent = t('manager.missingBadge');
+      tr.querySelector('.t-name')!.appendChild(missBadge);
+    }
     const pathEl = tr.querySelector('.t-path') as HTMLElement;
     pathEl.textContent = task.savePath || '—';
     const srv = currentServer();
@@ -681,6 +704,9 @@ async function loadTasks(silent = false) {
   const present = new Set(allTasks.map((t) => t.id));
   for (const id of Array.from(selectedIds)) {
     if (!present.has(id)) selectedIds.delete(id);
+  }
+  for (const id of Array.from(missingFileIds)) {
+    if (!present.has(id)) missingFileIds.delete(id);
   }
   populateFolderAndTrackerFilters();
   applyFiltersAndRender();
@@ -930,6 +956,73 @@ clearSelBtn.addEventListener('click', () => {
   updateBulkBar();
 });
 
+async function runFindMissingFiles(selectFound = true) {
+  const srv = currentServer();
+  if (!srv || isMissingCheckBusy) return;
+  const candidates = allTasks.filter(
+    (task) => task.progress >= 0.9999 || task.status === 'seeding' || task.status === 'completed',
+  );
+  const descriptors: BatchTaskDescriptor[] = candidates.map((task) => ({
+    id: task.id,
+    infoHash: task.infoHash,
+    title: task.title,
+    savePath: task.savePath,
+    rootContentNames: task.rootContentNames,
+  }));
+
+  isMissingCheckBusy = true;
+  findMissingBtn.disabled = true;
+  setBanner('busy', t('manager.checkingMissing', { count: descriptors.length }));
+  try {
+    if (srv.nasAgentUrl?.trim()) {
+      await requestOriginPermission(srv.nasAgentUrl);
+    }
+    const res = await sendBgMessage<MissingFilesResult>({
+      type: 'TP_FIND_MISSING_FILES',
+      serverId: srv.id,
+      tasks: descriptors,
+    });
+    if (!res.ok) {
+      setBanner('err', res.error || t('common.error'));
+      return;
+    }
+    hasScannedMissing = true;
+    missingFileIds.clear();
+    for (const id of res.missingTaskIds) {
+      missingFileIds.add(id);
+    }
+    if (missingFileIds.size > 0) {
+      statusFilter.value = '__missing__';
+      if (selectFound) {
+        selectedIds.clear();
+        for (const id of missingFileIds) selectedIds.add(id);
+      }
+      const missingBytes = allTasks
+        .filter((task) => missingFileIds.has(task.id))
+        .reduce((acc, task) => acc + (task.totalBytes || 0), 0);
+      setBanner(
+        'ok',
+        t('manager.missingFound', {
+          count: missingFileIds.size,
+          size: formatBytes(missingBytes),
+        }),
+      );
+    } else {
+      setBanner('ok', t('manager.missingNone', { checked: res.checked }));
+    }
+    applyFiltersAndRender(true);
+  } catch (err) {
+    setBanner('err', err instanceof Error ? err.message : String(err));
+  } finally {
+    isMissingCheckBusy = false;
+    findMissingBtn.disabled = false;
+  }
+}
+
+findMissingBtn.addEventListener('click', () => {
+  void runFindMissingFiles(true);
+});
+
 resetFiltersBtn.addEventListener('click', () => {
   searchInput.value = '';
   folderFilter.value = '__all__';
@@ -941,12 +1034,20 @@ resetFiltersBtn.addEventListener('click', () => {
   applyFiltersAndRender(true);
 });
 
-[searchInput, folderFilter, trackerFilter, statusFilter, minSizeGbInput, minRatioInput, maxSeedsInput].forEach(
+[searchInput, folderFilter, trackerFilter, minSizeGbInput, minRatioInput, maxSeedsInput].forEach(
   (el) => {
     el.addEventListener('input', () => applyFiltersAndRender(true));
     el.addEventListener('change', () => applyFiltersAndRender(true));
   },
 );
+
+statusFilter.addEventListener('change', () => {
+  if (statusFilter.value === '__missing__' && !hasScannedMissing) {
+    void runFindMissingFiles(false);
+    return;
+  }
+  applyFiltersAndRender(true);
+});
 
 pageSizeSelect.addEventListener('change', () => {
   const val = pageSizeSelect.value;
@@ -985,6 +1086,8 @@ serverSelect.addEventListener('change', () => {
   currentPage = 1;
   movePathInput.value = '';
   uncPathInput.value = '';
+  missingFileIds.clear();
+  hasScannedMissing = false;
   renderServiceControl(null);
   void chrome.storage.local.set({ [LAST_MANAGER_SERVER_KEY]: serverSelect.value });
   populateMovePresets();

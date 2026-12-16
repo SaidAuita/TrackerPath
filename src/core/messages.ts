@@ -53,6 +53,7 @@ export type BackgroundMessage =
     }
   | { type: 'TP_ALLOW_BYPASS_URL'; url: string }
   | { type: 'TP_CONTROL_SERVICE'; serverId: string; action: ServiceControlAction }
+  | { type: 'TP_FIND_MISSING_FILES'; serverId: string; tasks: BatchTaskDescriptor[] }
   | { type: 'TP_OPEN_EXPLORER'; serverId: string; path: string }
   | { type: 'TP_CHECK_NATIVE_HOST' }
   | { type: 'TP_OPEN_OPTIONS' }
@@ -84,6 +85,13 @@ export interface OpenExplorerResult {
 export interface NativeHostCheckResult {
   ok: boolean;
   version?: string;
+  error?: string;
+}
+
+export interface MissingFilesResult {
+  ok: boolean;
+  missingTaskIds: string[];
+  checked: number;
   error?: string;
 }
 

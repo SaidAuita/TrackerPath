@@ -35,6 +35,7 @@ export interface TorrentClientAdapter {
   getVolumeSpace?(server: ServerProfile): Promise<VolumeSpaceInfo[]>;
   getServiceStatus?(server: ServerProfile): Promise<ServiceControlStatus | null>;
   controlService?(server: ServerProfile, action: ServiceControlAction): Promise<ServiceControlResult>;
+  findMissingFiles?(server: ServerProfile, tasks: BatchTaskDescriptor[]): Promise<string[]>;
 }
 
 const ADAPTERS: Record<ClientType, TorrentClientAdapter> = {

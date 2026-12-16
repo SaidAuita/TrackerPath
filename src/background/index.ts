@@ -768,6 +768,33 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendRespon
         }
         break;
       }
+      case 'TP_FIND_MISSING_FILES': {
+        try {
+          const settings = await loadSettings();
+          setCurrentLanguage(settings.language);
+          const server = settings.servers.find((s) => s.id === msg.serverId);
+          if (!server) throw new Error(t('common.noServer'));
+          const adapter = getClientAdapter(server.type);
+          if (!adapter.findMissingFiles) {
+            sendResponse({ ok: true, missingTaskIds: [], checked: 0 });
+            break;
+          }
+          const missingTaskIds = await adapter.findMissingFiles(server, msg.tasks);
+          sendResponse({
+            ok: true,
+            missingTaskIds,
+            checked: msg.tasks.length,
+          });
+        } catch (err) {
+          sendResponse({
+            ok: false,
+            missingTaskIds: [],
+            checked: 0,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+        break;
+      }
       case 'TP_ALLOW_BYPASS_URL': {
         bypassUrls.add(msg.url);
         setTimeout(() => bypassUrls.delete(msg.url), 30000);
